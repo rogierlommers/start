@@ -44,6 +44,7 @@ func TestExternalAPIReusesHandlersAndRestrictsScope(t *testing.T) {
 		body   string
 	}{
 		{http.MethodPost, "/api/external/reading-list/items", `{"url":"https://example.com/post","title":"POST item"}`},
+		{http.MethodPost, "/api/external/mail/send", ""},
 		{http.MethodGet, "/api/external/reading-list/rss", ""},
 		{http.MethodGet, "/api/external/bookmarks", ""},
 		{http.MethodGet, "/api/external/bookmarks/alfred", ""},
@@ -119,7 +120,8 @@ func TestExternalAPIReusesHandlersAndRestrictsScope(t *testing.T) {
 		{http.MethodDelete, "/api/external/bookmarks/1"},
 		{http.MethodGet, "/api/external/reading-list/items"},
 		{http.MethodGet, "/api/external/banking/balance"},
-		{http.MethodPost, "/api/external/mail/send"},
+		{http.MethodGet, "/api/external/mail/send"},
+		{http.MethodPut, "/api/external/mail/send"},
 		{http.MethodGet, "/api/external/storage/files"},
 	} {
 		req := httptest.NewRequest(test.method, test.path, nil)
@@ -139,6 +141,7 @@ func TestExternalAPIDisabledWithoutToken(t *testing.T) {
 	RegisterExternal(router, nil, config.Config{})
 	for _, test := range []struct{ method, path string }{
 		{http.MethodPost, "/api/external/reading-list/items"},
+		{http.MethodPost, "/api/external/mail/send"},
 		{http.MethodGet, "/api/external/reading-list/rss"},
 		{http.MethodGet, "/api/external/bookmarks"},
 		{http.MethodGet, "/api/external/bookmarks/alfred"},

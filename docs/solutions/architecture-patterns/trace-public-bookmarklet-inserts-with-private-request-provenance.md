@@ -10,7 +10,7 @@ severity: medium
 applies_when:
   - Diagnosing repeated reading-list URLs in a public RSS feed
   - Capturing request provenance for a public ingestion endpoint
-tags: [reading-list, rss, bookmarklet, diagnostics, privacy]
+tags: [reading-list, rss, bookmarklet, diagnostics, privacy, api-token, mail]
 ---
 
 # Trace public bookmarklet inserts with private request provenance
@@ -45,6 +45,20 @@ mark external responses `no-store`, and treat ingress logs, browser history, and
 saved feed URLs as separate disclosure risks. An empty configured token must deny
 external access, not turn it into anonymous access. These boundaries are exercised
 in `internal/httpapi/external_test.go` and `internal/server/api_token_test.go`.
+
+Query-token acceptance is a credential-transport rule, not a permission scope.
+The mail shortcut now uses `POST /api/external/mail/send` with the same `API_TOKEN`
+as RSS and bookmarks. Rejecting query authentication on mail does not stop someone
+who learns the RSS URL's token from sending it as a Bearer header to queue mail.
+Adding an operation to this namespace therefore expands every existing client's
+permissions, not just the intended new shortcut's. Keep that consequence explicit
+when changing routes; independent client permissions would require separate
+credentials rather than different transport rules for the same credential. The
+new endpoint delegates to the existing multipart mail handler, preserving form
+fields, recipient routing, attachments, and queue behavior instead of inventing a
+JSON contract. `internal/httpapi/external_mail_test.go` verifies Bearer-only
+authentication before parsing, recipient routing, attachments, and mailer errors
+using a fake sender, without sending real email.
 
 Do not treat a browser bookmarklet as an API client that needs the shared token.
 Use the existing VoidAuth-protected origin to show a save form, keep GET

@@ -16,9 +16,29 @@ func RegisterExternal(router gin.IRouter, svc *service.Service, cfg config.Confi
 	bearer := httpmiddleware.RequireAPIToken(cfg.APIToken, false)
 	queryOrBearer := httpmiddleware.RequireAPIToken(cfg.APIToken, true)
 	external.POST("/reading-list/items", bearer, h.addExternalReadingListItem)
+	external.POST("/mail/send", bearer, h.sendExternalMail)
 	external.GET("/reading-list/rss", queryOrBearer, h.getExternalReadingListRSS)
 	external.GET("/bookmarks", bearer, h.listExternalBookmarks)
 	external.GET("/bookmarks/alfred", bearer, h.listExternalBookmarksAlfred)
+}
+
+// sendExternalMail godoc
+// @Summary Queue email with optional attachments using an API token
+// @Tags external
+// @Accept mpfd
+// @Produce plain,json
+// @Security ExternalBearerAuth
+// @Param body formData string true "Email body"
+// @Param subject formData string false "Email subject"
+// @Param to formData string false "Explicit recipient email address"
+// @Param attachments formData file false "File attachments (can be multiple)"
+// @Success 202 {string} string "Mail accepted for sending"
+// @Failure 400 {string} string "Bad request"
+// @Failure 401 {object} apiErrorResponse
+// @Failure 503 "External API disabled (JSON), or mailer unavailable/queue full (plain text)"
+// @Router /api/external/mail/send [post]
+func (h handlers) sendExternalMail(c *gin.Context) {
+	h.sendMail(c)
 }
 
 // addExternalReadingListItem godoc

@@ -44,14 +44,21 @@ Only these external routes exist:
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | POST | `/api/external/reading-list/items` | Add an item using the existing JSON payload |
+| POST | `/api/external/mail/send` | Queue an email with optional multipart attachments |
 | GET | `/api/external/reading-list/rss` | Fetch the reading list as RSS |
 | GET | `/api/external/bookmarks` | Fetch bookmarks as JSON |
 | GET | `/api/external/bookmarks/alfred` | Fetch bookmarks in Alfred format, including additional CSV entries |
 
 Both bookmark endpoints support `?include_hidden=true`. External routes reuse the
-existing handlers and response formats; they do not grant banking, mail, storage,
+existing handlers and response formats; they do not grant banking, storage,
 bookmark-write, or reading-list diagnostics access. The dashboard does not receive
 the token and continues using the original VoidAuth-protected routes.
+
+**Shared-token permissions:** every holder of `API_TOKEN` can now send email, add
+reading-list items, and fetch RSS/bookmarks. This includes FreshRSS if its feed URL
+contains the token. Query-token support being limited to RSS does not limit what a
+leaked token can do when sent as a Bearer header. Mail sending is Bearer-only; do
+not put the token in a shortcut URL.
 
 Send `Authorization: Bearer <token>` on external requests. For example, using an
 already configured local `API_TOKEN` environment variable:
@@ -80,9 +87,9 @@ responses use `Cache-Control: no-store`.
 RSS channel links do not copy the authentication token
 into outgoing links; the existing `Referrer-Policy: no-referrer` remains enabled.
 
-**Ingress setup:** bypass VoidAuth only for the four external method/path pairs
+**Ingress setup:** bypass VoidAuth only for the five external method/path pairs
 above (or their dedicated namespace), allowing the app to validate the token.
-Keep the original `/api/reading-list/*` and `/api/bookmarks*` routes behind VoidAuth;
+Keep the original `/api/reading-list/*`, `/api/bookmarks*`, and `/api/mail/send` routes behind VoidAuth;
 making all of `/api/` public would bypass protection on the original endpoints.
 Do not strip the Authorization header before forwarding external requests. This
 repository change does not configure or verify your live VoidAuth ingress.
@@ -92,6 +99,40 @@ bookmarklets use the VoidAuth-protected form flow below and never contain
 `API_TOKEN`. The JSON reading-list add endpoints require
 `Content-Type: application/json` (otherwise `415`); this prevents simple cross-site
 HTML forms from bypassing the browser save flow.
+
+Example Caddy entry for the current external routes:
+
+```caddyfile
+start.lommers.org {
+    @external_reads {
+        method GET
+        path /api/external/bookmarks /api/external/bookmarks/alfred /api/external/reading-list/rss
+    }
+
+    @external_writes {
+        method POST
+        path /api/external/reading-list/items /api/external/mail/send
+    }
+
+    handle @external_reads {
+        reverse_proxy 192.168.1.106:7001
+    }
+
+    handle @external_writes {
+        reverse_proxy 192.168.1.106:7001
+    }
+
+    handle {
+        import voidauth
+        reverse_proxy 192.168.1.106:7001
+    }
+}
+```
+
+This assumes the existing `voidauth` snippet can be imported inside `handle`.
+The fallback keeps the dashboard, original mail endpoint, and both browser
+bookmarklet methods behind VoidAuth. Validate the merged Caddyfile before
+reloading it; this example does not deploy or verify your live ingress.
 
 ## AI Skill
 
@@ -111,29 +152,46 @@ Interactive API reference UI is available at `/docs` (served via gin-openapi).
 
 ## Mailer API
 
-JSON-only endpoint:
+Endpoints:
 
-- `POST /api/mail/send`
+- `POST /api/mail/send` (dashboard; VoidAuth-protected ingress)
+- `POST /api/external/mail/send` (shortcuts/API clients; `Authorization: Bearer <API_TOKEN>`)
 
-Request body:
+Both endpoints accept **multipart/form-data**, even when there are no attachments.
+Fields are `body` (required), `subject` (optional), `to` (optional), and repeated
+`attachments` file fields. JSON is not supported by the current mail handler.
+If both `to` and `subject` are omitted, the existing shortcut routing derives them
+from `body`: a leading `w ` or `W ` selects `MAILER_EMAIL_WORK` and is removed from
+the body; otherwise `MAILER_EMAIL_PRIVATE` is used. The first non-empty body line
+supplies the subject, up to 80 characters.
 
-```json
-{
-	"to": "person@example.com",
-	"subject": "Quick note",
-	"body": "Hello from start"
-}
+```sh
+curl --fail --silent --show-error \
+  --header "Authorization: Bearer ${API_TOKEN}" \
+  --form-string 'to=person@example.com' \
+  --form-string 'subject=Quick note' \
+  --form-string 'body=Hello from start' \
+  https://start.lommers.org/api/external/mail/send
 ```
+
+Add `--form 'attachments=@/path/to/file'` for each attachment. A `202` response
+means the email was queued, not necessarily delivered. Missing/invalid mail
+payloads return `400`; a disabled mailer or full queue returns `503`.
+
+In Apple Shortcuts, change the URL to `/api/external/mail/send`, use method **POST**,
+add header **Authorization** with value **Bearer YOUR_API_TOKEN**, and select
+**Form** for the request body. Preserve the existing fields/files. Let Shortcuts
+generate the multipart Content-Type and boundary; do not hardcode that header.
 
 SMTP environment variables:
 
-- `SMTP_HOST`
+- `MAILER_SMTP_HOST`
 - `SMTP_PORT` (optional, defaults to `587`)
-- `SMTP_USERNAME` (optional)
-- `SMTP_PASSWORD` (optional)
-- `SMTP_FROM`
+- `MAILER_SMTP_USERNAME` (optional)
+- `MAILER_SMTP_PASSWORD` (optional)
+- `MAILER_SMTP_FROM`
 
-If `SMTP_HOST` or `SMTP_FROM` are not configured, the mail endpoint returns `503`.
+If `MAILER_SMTP_HOST` or `MAILER_SMTP_FROM` are not configured, the mail endpoint returns `503`.
 
 ### Incident manager notification
 
