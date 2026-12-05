@@ -64,6 +64,17 @@ removed external mail route returns 404 with no credentials, a valid Bearer toke
 or a query token. The original multipart mail handler's validation and attachment
 behavior remain covered in `internal/httpapi/handlers_test.go`.
 
+Inventory email capability by following calls to `SendMail` into route
+registration, not by searching only the mail URL namespace. The former temporary
+Bimcollab callback also emailed complete incoming headers and body to the private
+address, including on GET. Its removal is pending in this tree: the handler and
+all three GET/POST/PUT registrations are gone, and both `swagger-docs/swagger.yaml`
+and the documentation copy `docs/swagger.yaml` omit it. Updating only the generated
+specification would leave the other copy advertising a removed capability.
+`TestRemovedBimcollabRoutes` verifies 404 responses and uses a subsequent ordinary
+Notify message as a queue barrier, checking that no callback report precedes it.
+This also verifies that removing the diagnostic sender does not disable Notify.
+
 Do not treat a browser bookmarklet as an API client that needs the shared token.
 Use the existing VoidAuth-protected origin to show a save form, keep GET
 read-only, and save through POST with a random double-submit CSRF nonce in a

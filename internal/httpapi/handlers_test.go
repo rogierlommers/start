@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"start/internal/config"
 	"start/internal/mailer"
@@ -18,23 +19,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
-
-func TestDetermineRecipientBodyAndSubject(t *testing.T) {
-	cfg := config.Config{
-		MailerEmailPrivate: "private@example.com",
-		MailerEmailWork:    "work@example.com",
-	}
-
-	to, body, subject := deterimeRecipientBodyAndSubject(cfg, "  hello\nsecond")
-	if to != "private@example.com" || body != "hello\nsecond" || subject != "hello" {
-		t.Fatalf("private routing = (%q, %q, %q)", to, body, subject)
-	}
-
-	to, body, subject = deterimeRecipientBodyAndSubject(cfg, "  w finish report\nnow")
-	if to != "work@example.com" || body != "finish report\nnow" || subject != "finish report" {
-		t.Fatalf("work routing = (%q, %q, %q)", to, body, subject)
-	}
-}
 
 func TestIncidentManagerOverviewHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -466,6 +450,33 @@ func TestOpenAPISpecRoute(t *testing.T) {
 	}
 }
 
+func TestRemovedBimcollabRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sender := capturingMailSender{messages: make(chan mailer.Message, 4)}
+	router, _ := newAPITestRouterWithSender(t, sender)
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut} {
+		rec := performJSONRequest(router, method, "/api/bimcollab-callback", "")
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s removed callback status = %d, want 404", method, rec.Code)
+		}
+	}
+	// A normal mail request acts as a queue barrier: no callback reports may precede it.
+	rec := performMultipartRequest(t, router, http.MethodPost, "/api/mail/send", map[string]string{
+		"body": "Notify still works", "recipient": "private",
+	}, nil)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("Notify status = %d, want 202", rec.Code)
+	}
+	select {
+	case message := <-sender.messages:
+		if message.Body != "Notify still works" || message.To != "private@example.com" {
+			t.Fatalf("unexpected email after removed callback requests: %#v", message)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Notify mail was not received")
+	}
+}
+
 func TestSendMailHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	disabledRouter, _ := newAPITestRouter(t)
@@ -481,13 +492,102 @@ func TestSendMailHandler(t *testing.T) {
 
 	enabledRouter, _ := newAPITestRouterWithSender(t, noopMailSender{})
 	rec = performMultipartRequest(t, enabledRouter, http.MethodPost, "/api/mail/send", map[string]string{
-		"body": "w finish quarterly report",
+		"body":      "finish quarterly report",
+		"recipient": "work",
 	}, map[string]string{"attachments": "note.txt:hello world"})
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("accepted mail status = %d, want %d body=%q", rec.Code, http.StatusAccepted, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "mail sent: 73 B") {
 		t.Fatalf("accepted mail body = %q", rec.Body.String())
+	}
+}
+
+type capturingMailSender struct {
+	messages chan mailer.Message
+}
+
+func (s capturingMailSender) Send(_ context.Context, message mailer.Message) error {
+	s.messages <- message
+	return nil
+}
+
+func TestSendMailRecipientSelection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, recipient, body, subject, to string
+	}{
+		{"private preserves prefix", "private", "w keep this text", "w keep this text", "private@example.com"},
+		{"work without prefix", "work", "finish report\nToday", "finish report", "work@example.com"},
+		{"work preserves prefix", "work", "W message", "W message", "work@example.com"},
+		{"explicit subject", "work", "message", "Custom subject", "work@example.com"},
+		{"default private with explicit subject", "", "message", "Custom subject", "private@example.com"},
+		{"default private", "", "message", "message", "private@example.com"},
+		{"default private preserves lowercase prefix", "", "w message", "w message", "private@example.com"},
+		{"default private preserves uppercase prefix", "", "W message", "W message", "private@example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sender := capturingMailSender{messages: make(chan mailer.Message, 1)}
+			router, _ := newAPITestRouterWithSender(t, sender)
+			fields := map[string]string{"body": tc.body, "recipient": tc.recipient}
+			if strings.Contains(tc.name, "explicit subject") {
+				fields["subject"] = tc.subject
+			}
+			rec := performMultipartRequest(t, router, http.MethodPost, "/api/mail/send", fields, map[string]string{"attachments": "note.txt:file content"})
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d body = %q", rec.Code, rec.Body.String())
+			}
+			select {
+			case message := <-sender.messages:
+				if message.To != tc.to || message.Body != tc.body || message.Subject != tc.subject {
+					t.Fatalf("unexpected message: %#v", message)
+				}
+				if len(message.Attachments) != 1 || message.Attachments[0].Filename != "note.txt" || string(message.Attachments[0].Data) != "file content" {
+					t.Fatalf("unexpected attachments: %#v", message.Attachments)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("queued mail was not received")
+			}
+		})
+	}
+}
+
+func TestSendMailRecipientValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router, _ := newAPITestRouterWithSender(t, noopMailSender{})
+	for _, fields := range []map[string]string{
+		{"body": "message", "recipient": "other"},
+		{"body": "message", "recipient": "work", "to": "other@example.com"},
+		{"body": "   ", "recipient": "private"},
+	} {
+		rec := performMultipartRequest(t, router, http.MethodPost, "/api/mail/send", fields, nil)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("fields = %v status = %d body = %q", fields, rec.Code, rec.Body.String())
+		}
+	}
+	cfg := config.Config{MailerEmailPrivate: "private@example.com"}
+	svc := service.New(repository.NewMemoryStore(), noopMailSender{}, cfg)
+	t.Cleanup(svc.Close)
+	unconfigured := gin.New()
+	Register(unconfigured, svc, cfg)
+	rec := performMultipartRequest(t, unconfigured, http.MethodPost, "/api/mail/send", map[string]string{"body": "message", "recipient": "work"}, nil)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "destination is not configured") {
+		t.Fatalf("missing work destination: status = %d body = %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSendMailAttachmentSizeLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router, _ := newAPITestRouterWithSender(t, noopMailSender{})
+	for _, size := range []int{10 * 1024 * 1024, 10*1024*1024 + 1} {
+		rec := performMultipartRequest(t, router, http.MethodPost, "/api/mail/send", map[string]string{"body": "message", "recipient": "private"}, map[string]string{"attachments": "large.txt:" + strings.Repeat("a", size)})
+		want := http.StatusAccepted
+		if size > 10*1024*1024 {
+			want = http.StatusBadRequest
+		}
+		if rec.Code != want {
+			t.Fatalf("size = %d status = %d, want %d", size, rec.Code, want)
+		}
 	}
 }
 
@@ -597,6 +697,7 @@ func newAPITestRouterWithSender(t *testing.T, sender mailer.Sender) (*gin.Engine
 	}
 
 	svc := service.New(repository.NewMemoryStore(), sender, cfg)
+	svc.StartMailWorker()
 	router := gin.New()
 	Register(router, svc, cfg)
 	RegisterPublic(router, svc, cfg)

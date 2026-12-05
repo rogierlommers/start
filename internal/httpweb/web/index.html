@@ -165,21 +165,39 @@
       <section id="tab-mail" class="tab-panel bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
         <h2 class="text-base font-semibold mb-4">Notify</h2>
         <form id="mail-form" class="space-y-3">
+          <fieldset>
+            <legend class="text-xs font-medium text-gray-500 mb-2">Send to</legend>
+            <div class="flex flex-wrap gap-3">
+              <label class="flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm cursor-pointer has-[:checked]:border-amber-400 has-[:checked]:bg-amber-50">
+                <input type="radio" name="mail-recipient" value="private" checked class="accent-amber-600 focus:ring-2 focus:ring-amber-400" /> Private email
+              </label>
+              <label class="flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm cursor-pointer has-[:checked]:border-amber-400 has-[:checked]:bg-amber-50">
+                <input type="radio" name="mail-recipient" value="work" class="accent-amber-600 focus:ring-2 focus:ring-amber-400" /> Work email
+              </label>
+            </div>
+          </fieldset>
           <div>
-            <label class="block text-xs font-medium text-gray-500 mb-1">Body <span class="font-normal text-gray-400">(prefix <code class="font-mono">w </code> for work)</span></label>
+            <label for="mail-body" class="block text-xs font-medium text-gray-500 mb-1">Message</label>
             <textarea id="mail-body" rows="4"
               class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
               placeholder="Your message…" required></textarea>
           </div>
           <div>
-            <label class="block text-xs font-medium text-gray-500 mb-1">Attachments <span class="font-normal text-gray-400">(optional)</span></label>
-            <input id="mail-files" type="file" multiple
-              class="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-amber-700 hover:file:bg-amber-100" />
+            <label for="mail-files" class="block text-xs font-medium text-gray-500 mb-1">Attachments <span class="font-normal text-gray-400">(optional)</span></label>
+            <div id="mail-drop-zone" class="rounded-xl border-2 border-dashed border-gray-200 p-4 transition-colors">
+              <p class="mb-2 text-sm text-gray-600">Drag files here or choose files below</p>
+              <input id="mail-files" type="file" multiple aria-describedby="mail-files-help"
+                class="block w-full text-sm text-gray-500 focus:outline-none focus:ring-2 focus:ring-amber-400 rounded-lg file:mr-3 file:rounded-lg file:border-0 file:bg-amber-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-amber-700 hover:file:bg-amber-100" />
+              <p id="mail-files-help" class="mt-2 text-xs text-gray-400">Up to 10 MB per file. Add more files by dropping or choosing again.</p>
+            </div>
+            <p id="mail-files-status" class="mt-2 text-xs text-gray-500" role="status" aria-live="polite">No attachments selected.</p>
+            <ul id="mail-attachments" class="mt-2 space-y-2"></ul>
           </div>
-          <button type="submit"
-            class="w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 active:bg-amber-800 transition-colors">
+          <button id="mail-send" type="submit"
+            class="w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 active:bg-amber-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-2">
             Send
           </button>
+          <p id="mail-status" class="text-xs text-gray-500" role="status" aria-live="polite"></p>
         </form>
       </section>
 
@@ -742,23 +760,128 @@
 
       // ── Mail ──────────────────────────────────────────────────
 
-      document.getElementById('mail-form').addEventListener('submit', async (e) => {
-        e.preventDefault()
-        const body = document.getElementById('mail-body').value.trim()
-        const files = document.getElementById('mail-files').files
+      function initMailForm() {
+        const form = document.getElementById('mail-form')
+        const input = document.getElementById('mail-files')
+        const dropZone = document.getElementById('mail-drop-zone')
+        const list = document.getElementById('mail-attachments')
+        const fileStatus = document.getElementById('mail-files-status')
+        const status = document.getElementById('mail-status')
+        const send = document.getElementById('mail-send')
+        let attachments = []
+        let sending = false
+        let dragDepth = 0
 
-        const fd = new FormData()
-        fd.append('body', body)
-        for (const f of files) fd.append('attachments', f)
-
-        try {
-          await apiFetch('/api/mail/send', { method: 'POST', body: fd })
-          toast('Mail sent')
-          e.target.reset()
-        } catch (err) {
-          toast(err.message, 'error')
+        function renderAttachments() {
+          list.innerHTML = attachments.map((file, index) => `
+            <li class="flex items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2">
+              <span class="min-w-0 text-xs"><span class="block break-all font-medium text-gray-700">${escHtml(file.name)}</span><span class="text-gray-500">${fmt(file.size)}</span></span>
+              <button type="button" data-remove="${index}" aria-label="Remove ${escHtml(file.name)}" class="shrink-0 rounded text-xs text-amber-700 hover:underline focus:outline-none focus:ring-2 focus:ring-amber-400" ${sending ? 'disabled' : ''}>Remove</button>
+            </li>`).join('')
+          fileStatus.textContent = attachments.length ? `${attachments.length} attachment${attachments.length === 1 ? '' : 's'} selected.` : 'No attachments selected.'
         }
-      })
+
+        function addFiles(files) {
+          if (sending) return
+          const rejected = []
+          for (const file of files) {
+            if (file.size > 10 * 1024 * 1024) {
+              rejected.push(file.name)
+              continue
+            }
+            if (!attachments.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) {
+              attachments.push(file)
+            }
+          }
+          renderAttachments()
+          status.textContent = rejected.length ? `Not added (over 10 MB): ${rejected.join(', ')}` : ''
+        }
+
+        input.addEventListener('change', () => {
+          addFiles(input.files)
+          input.value = ''
+        })
+        list.addEventListener('click', e => {
+          const button = e.target.closest('button[data-remove]')
+          if (!button || sending) return
+          const index = Number(button.dataset.remove)
+          attachments.splice(index, 1)
+          renderAttachments()
+          const buttons = list.querySelectorAll('button')
+          ;(buttons[Math.min(index, buttons.length - 1)] || input).focus()
+        })
+
+        function highlight(active) {
+          dropZone.classList.toggle('border-gray-200', !active)
+          dropZone.classList.toggle('border-amber-400', active)
+          dropZone.classList.toggle('bg-amber-50', active)
+        }
+        function isFileDrag(e) {
+          return Array.from(e.dataTransfer?.types || []).includes('Files')
+        }
+        dropZone.addEventListener('dragenter', e => {
+          if (!isFileDrag(e)) return
+          e.preventDefault()
+          dragDepth++
+          highlight(!sending)
+        })
+        dropZone.addEventListener('dragover', e => {
+          if (!isFileDrag(e)) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = sending ? 'none' : 'copy'
+        })
+        dropZone.addEventListener('dragleave', e => {
+          if (!isFileDrag(e)) return
+          dragDepth = Math.max(0, dragDepth - 1)
+          if (!dragDepth) highlight(false)
+        })
+        dropZone.addEventListener('drop', e => {
+          if (!isFileDrag(e)) return
+          e.preventDefault()
+          dragDepth = 0
+          highlight(false)
+          addFiles(e.dataTransfer.files)
+        })
+
+        form.addEventListener('submit', async e => {
+          e.preventDefault()
+          if (sending) return
+          const body = document.getElementById('mail-body').value.trim()
+          if (!body) {
+            status.textContent = 'Enter a message before sending.'
+            document.getElementById('mail-body').focus()
+            return
+          }
+          const recipient = form.querySelector('input[name="mail-recipient"]:checked').value
+          const fd = new FormData()
+          fd.append('body', body)
+          fd.append('recipient', recipient)
+          for (const file of attachments) fd.append('attachments', file)
+
+          sending = true
+          for (const control of form.elements) control.disabled = true
+          highlight(false)
+          send.textContent = 'Sending…'
+          status.textContent = `Queuing mail to ${recipient} email…`
+          try {
+            await apiFetch('/api/mail/send', { method: 'POST', body: fd })
+            form.reset()
+            attachments = []
+            renderAttachments()
+            status.textContent = `Mail queued for ${recipient} email.`
+            toast('Mail queued')
+          } catch (err) {
+            status.textContent = err.message
+            toast(err.message, 'error')
+          } finally {
+            sending = false
+            for (const control of form.elements) control.disabled = false
+            send.textContent = 'Send'
+          }
+        })
+      }
+
+      initMailForm()
 
       // ── Storage ───────────────────────────────────────────────
 

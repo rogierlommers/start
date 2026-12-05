@@ -155,13 +155,37 @@ Endpoint:
 
 - `POST /api/mail/send` (dashboard; VoidAuth-protected ingress)
 
+This is the only API endpoint that sends email. The temporary Bimcollab
+request-report callback has been removed; its former GET, POST, and PUT routes
+return `404`. Incident Manager emails are sent by the scheduled worker, not an API.
+
 This endpoint accepts **multipart/form-data**, even when there are no attachments.
-Fields are `body` (required), `subject` (optional), `to` (optional), and repeated
-`attachments` file fields. JSON is not supported by the current mail handler.
-If both `to` and `subject` are omitted, the existing shortcut routing derives them
-from `body`: a leading `w ` or `W ` selects `MAILER_EMAIL_WORK` and is removed from
-the body; otherwise `MAILER_EMAIL_PRIVATE` is used. The first non-empty body line
-supplies the subject, up to 80 characters.
+Fields are `body` (required), `subject` (optional), `to` (optional), `recipient`
+(optional: `private` or `work`), and repeated `attachments` file fields.
+JSON is not supported by the current mail handler.
+`recipient` selects `MAILER_EMAIL_PRIVATE` or `MAILER_EMAIL_WORK` on the server,
+preserves the message text, and generates the subject when omitted. Combining
+`recipient` with `to`, or specifying an unknown recipient,
+returns `400`. An unconfigured selected destination returns `503` without falling
+back to the other address.
+If both `recipient` and `to` are omitted, `MAILER_EMAIL_PRIVATE` is used.
+When `subject` is omitted, the first non-empty body line supplies it, up to 80
+characters. The former `w ` / `W ` prefix routing has been removed: prefixes are
+ordinary message text, never select Work, and are never stripped. Use
+`recipient=work` or an explicit `to` address to select a work destination.
+
+The dashboard's **Notify** tab defaults to **Private email** and offers a **Work
+email** radio option. Drag files into the attachment area or use the file picker;
+both add to the same list, where individual files can be removed. Matching name,
+size, and last-modified time are treated as duplicates. Each file is limited to
+10 MiB, with oversized files rejected both in the UI and by the API (rather than
+truncated). Sending locks the form until the request finishes; errors retain the
+draft and attachments, while success clears the form and restores Private email.
+No email is sent merely by choosing a destination or adding a file.
+
+Deploy the updated backend and embedded dashboard together. Older backends ignore
+the new `recipient` field and can route a Work selection to the private address.
+Both destination environment variables must be configured to use both options.
 
 Repeat the `attachments` multipart file field for each attachment. A `202` response
 means the email was queued, not necessarily delivered. Missing/invalid mail

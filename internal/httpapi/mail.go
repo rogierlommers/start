@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"start/internal/config"
 	"start/internal/service"
 
 	"github.com/dustin/go-humanize"
@@ -17,9 +16,10 @@ import (
 const generatedSubjectMaxLen = 80
 
 type sendMailRequest struct {
-	Body    string `form:"body" binding:"required"`
-	Subject string `form:"subject"`
-	To      string `form:"to"`
+	Body      string `form:"body" binding:"required"`
+	Subject   string `form:"subject"`
+	To        string `form:"to"`
+	Recipient string `form:"recipient"`
 }
 
 // sendMail godoc
@@ -30,6 +30,7 @@ type sendMailRequest struct {
 // @Param body formData string true "Email body"
 // @Param subject formData string false "Email subject"
 // @Param to formData string false "Explicit recipient email address"
+// @Param recipient formData string false "Configured destination (defaults to private when to is omitted); cannot be combined with to" Enums(private, work)
 // @Param attachments formData file false "File attachments (can be multiple)"
 // @Success 202 "Mail accepted for sending"
 // @Failure 400 "Bad request"
@@ -42,10 +43,28 @@ func (h handlers) sendMail(c *gin.Context) {
 		return
 	}
 
-	// if To and Subject are empry, then determine recipient and
-	// subject based on bodycontent (e.g. leading "w " for work email)
-	if req.To == "" && req.Subject == "" {
-		req.To, req.Body, req.Subject = deterimeRecipientBodyAndSubject(h.cfg, req.Body)
+	if req.Recipient != "" && req.To != "" {
+		c.String(http.StatusBadRequest, "recipient and to cannot be combined")
+		return
+	}
+	if req.To == "" {
+		switch req.Recipient {
+		case "", "private":
+			req.To = h.cfg.MailerEmailPrivate
+		case "work":
+			req.To = h.cfg.MailerEmailWork
+		default:
+			c.String(http.StatusBadRequest, "recipient must be private or work")
+			return
+		}
+		if strings.TrimSpace(req.To) == "" {
+			c.String(http.StatusServiceUnavailable, "selected email destination is not configured")
+			return
+		}
+	}
+	req.Body = strings.TrimSpace(req.Body)
+	if req.Subject == "" {
+		req.Subject = deriveSubject(req.Body)
 	}
 
 	// if parse multipart form
@@ -72,8 +91,8 @@ func (h handlers) sendMail(c *gin.Context) {
 			defer file.Close()
 
 			// Limit attachment size to 10MB per file
-			data, err := io.ReadAll(io.LimitReader(file, 10*1024*1024))
-			if err != nil {
+			data, err := io.ReadAll(io.LimitReader(file, 10*1024*1024+1))
+			if err != nil || len(data) > 10*1024*1024 {
 				c.String(http.StatusBadRequest, "invalid request: attachment too large or read error")
 				return
 			}
@@ -110,26 +129,6 @@ func (h handlers) sendMail(c *gin.Context) {
 
 	humanFriendlyBytes := humanize.Bytes(uint64(bytes))
 	c.String(http.StatusAccepted, "mail sent: %s", humanFriendlyBytes)
-}
-
-// deterimeRecipientBodyAndSubject checks if the body starts with a "w " or "W ".
-// if so, then use the work email, otherwise use the private email.
-// also, if work email, then strip the leading "w" or "W" from the body to avoid confusion in the email content.
-// as the subject, use the first line of the body, truncated by 80 characters
-func deterimeRecipientBodyAndSubject(cfg config.Config, body string) (string, string, string) {
-	trimmedLeft := strings.TrimLeft(body, " \t\r\n")
-	recipient := cfg.MailerEmailPrivate
-
-	if strings.HasPrefix(trimmedLeft, "w ") || strings.HasPrefix(trimmedLeft, "W ") {
-		recipient = cfg.MailerEmailWork
-		trimmedLeft = trimmedLeft[2:]
-	}
-
-	cleanBody := strings.TrimSpace(trimmedLeft)
-	subject := deriveSubject(cleanBody)
-
-	logrus.Debugf("determined recipient '%s' and subject '%s' from body prefix", recipient, subject)
-	return recipient, cleanBody, subject
 }
 
 func deriveSubject(body string) string {

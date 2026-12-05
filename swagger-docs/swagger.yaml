@@ -409,46 +409,6 @@ paths:
       summary: Get recent booked transactions for all connected ING accounts
       tags:
       - banking
-  /api/bimcollab-callback:
-    get:
-      description: Emails a report containing all incoming request headers and the
-        request body to the configured private address.
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/httpapi.healthResponse'
-      summary: Receive a callback and email a report of the incoming request
-      tags:
-      - bimcollab
-    post:
-      description: Emails a report containing all incoming request headers and the
-        request body to the configured private address.
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/httpapi.healthResponse'
-      summary: Receive a callback and email a report of the incoming request
-      tags:
-      - bimcollab
-    put:
-      description: Emails a report containing all incoming request headers and the
-        request body to the configured private address.
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/httpapi.healthResponse'
-      summary: Receive a callback and email a report of the incoming request
-      tags:
-      - bimcollab
   /api/bookmark-csv:
     get:
       produces:
@@ -937,6 +897,14 @@ paths:
       - description: Explicit recipient email address
         in: formData
         name: to
+        type: string
+      - description: Configured destination (defaults to private when to is omitted);
+          cannot be combined with to
+        enum:
+        - private
+        - work
+        in: formData
+        name: recipient
         type: string
       - description: File attachments (can be multiple)
         in: formData
