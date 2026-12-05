@@ -70,7 +70,6 @@ type bankAccountAliasResponse struct {
 // @Summary Get all connected ING account balances
 // @Tags banking
 // @Produce json
-// @Security ApiBasicAuth
 // @Success 200 {object} bankBalancesResponse
 // @Failure 502 {object} apiErrorResponse
 // @Router /api/banking/balance [get]
@@ -117,7 +116,6 @@ func bankBalanceAPIResponse(overview service.BankBalanceOverview) bankBalanceRes
 // @Summary Get recent booked transactions for all connected ING accounts
 // @Tags banking
 // @Produce json
-// @Security ApiBasicAuth
 // @Param limit query int false "Transactions per account (1-50)" default(10)
 // @Success 200 {object} bankTransactionsResponse
 // @Failure 400 {object} apiErrorResponse
@@ -173,7 +171,6 @@ func (h handlers) getBankTransactions(c *gin.Context) {
 // @Tags banking
 // @Accept json
 // @Produce json
-// @Security ApiBasicAuth
 // @Param accountKey path string true "Opaque account key"
 // @Param request body bankAccountAliasRequest true "Alias; an empty value clears it"
 // @Success 200 {object} bankAccountAliasResponse

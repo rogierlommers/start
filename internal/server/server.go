@@ -42,10 +42,6 @@ func NewHTTPServer(cfg config.Config, appBuildTime string) (*ServerContext, erro
 	}
 
 	httpmiddleware.RegisterGlobal(router)
-	guiAuth, err := httpmiddleware.NewGUIAuth(cfg)
-	if err != nil {
-		return nil, err
-	}
 
 	// persistency layer
 	store, err := repository.NewSQLiteStore(cfg.SQLitePath)
@@ -83,14 +79,11 @@ func NewHTTPServer(cfg config.Config, appBuildTime string) (*ServerContext, erro
 	svc.StartIncidentManagerWorker()
 	svc.StartBankingCacheWorker()
 
-	httpweb.RegisterPublicWithContact(router, guiAuth, cfg.DataProtectionEmail)
+	httpweb.RegisterPublicWithContact(router, cfg.DataProtectionEmail)
 	httpapi.RegisterPublic(router, svc, cfg)
 
-	protected := router.Group("")
-	protected.Use(guiAuth.RequireAuth())
-
 	// API documentation endpoint
-	protected.GET("/docs/*any", openapiui.WrapHandler(openapiui.Config{
+	router.GET("/docs/*any", openapiui.WrapHandler(openapiui.Config{
 		SpecURL:      "/openapi.yaml",
 		SpecFilePath: "./swagger-docs/swagger.yaml",
 		Title:        "start API",
@@ -98,8 +91,8 @@ func NewHTTPServer(cfg config.Config, appBuildTime string) (*ServerContext, erro
 	}))
 
 	// register API and web handlers
-	httpapi.Register(protected, svc, cfg)
-	httpweb.Register(protected, svc, appBuildTime, cfg.StorageSecretKey)
+	httpapi.Register(router, svc, cfg)
+	httpweb.Register(router, appBuildTime)
 
 	return &ServerContext{
 		Server: &http.Server{

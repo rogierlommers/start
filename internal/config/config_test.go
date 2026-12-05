@@ -11,11 +11,6 @@ var configEnvKeys = []string{
 	"HTTP_BIND_ADDR",
 	"LOG_LEVEL",
 	"SQLITE_PATH",
-	"GUI_USERNAME",
-	"GUI_PASSWORD",
-	"GUI_SESSION_SECRET",
-	"API_USERNAME",
-	"API_PASSWORD",
 	"STORAGE_UPLOAD_DIR",
 	"STORAGE_MAX_UPLOAD_MB",
 	"STORAGE_CLEANUP_DAYS",
@@ -81,11 +76,6 @@ func TestLoadParsesOverrides(t *testing.T) {
 		"HTTP_BIND_ADDR":                       "127.0.0.1:3000",
 		"LOG_LEVEL":                            "debug",
 		"SQLITE_PATH":                          "  /tmp/start.db  ",
-		"GUI_USERNAME":                         "gui-user",
-		"GUI_PASSWORD":                         "gui-pass",
-		"GUI_SESSION_SECRET":                   "stable-session-secret-012345678901",
-		"API_USERNAME":                         "api-user",
-		"API_PASSWORD":                         "api-pass",
 		"STORAGE_UPLOAD_DIR":                   "/tmp/uploads",
 		"STORAGE_MAX_UPLOAD_MB":                "256",
 		"STORAGE_CLEANUP_DAYS":                 "14",
@@ -121,15 +111,6 @@ func TestLoadParsesOverrides(t *testing.T) {
 		}
 		if cfg.SQLitePath != "/tmp/start.db" {
 			t.Fatalf("SQLitePath = %q, want %q", cfg.SQLitePath, "/tmp/start.db")
-		}
-		if cfg.GUIUsername != "gui-user" || cfg.GUIPassword != "gui-pass" {
-			t.Fatalf("GUI credentials = (%q, %q), want (%q, %q)", cfg.GUIUsername, cfg.GUIPassword, "gui-user", "gui-pass")
-		}
-		if cfg.GUISessionSecret != "stable-session-secret-012345678901" {
-			t.Fatalf("GUISessionSecret = %q, want %q", cfg.GUISessionSecret, "stable-session-secret-012345678901")
-		}
-		if cfg.APIUsername != "api-user" || cfg.APIPassword != "api-pass" {
-			t.Fatalf("API credentials = (%q, %q), want (%q, %q)", cfg.APIUsername, cfg.APIPassword, "api-user", "api-pass")
 		}
 		if cfg.StorageUploadDir != "/tmp/uploads" {
 			t.Fatalf("StorageUploadDir = %q, want %q", cfg.StorageUploadDir, "/tmp/uploads")
@@ -198,20 +179,14 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 			"ENABLE_BANKING_APPLICATION_ID": "app-id", "ENABLE_BANKING_PRIVATE_KEY_PATH": "/key.pem",
 			"ENABLE_BANKING_CALLBACK_URL": "http://dashboard.example/api/banking/callback",
 		}},
-		{name: "banking without protected GUI", env: map[string]string{
-			"ENABLE_BANKING_APPLICATION_ID": "app-id", "ENABLE_BANKING_PRIVATE_KEY_PATH": "/key.pem",
-			"ENABLE_BANKING_CALLBACK_URL": "https://dashboard.example/api/banking/callback", "DATA_PROTECTION_EMAIL": "privacy@example.com",
-		}},
 		{name: "banking without data protection email", env: map[string]string{
 			"ENABLE_BANKING_APPLICATION_ID": "app-id", "ENABLE_BANKING_PRIVATE_KEY_PATH": "/key.pem",
 			"ENABLE_BANKING_CALLBACK_URL": "https://dashboard.example/api/banking/callback",
-			"GUI_USERNAME":                "user", "GUI_PASSWORD": "pass", "GUI_SESSION_SECRET": "01234567890123456789012345678901",
 		}},
 		{name: "banking with invalid data protection email", env: map[string]string{
 			"ENABLE_BANKING_APPLICATION_ID": "app-id", "ENABLE_BANKING_PRIVATE_KEY_PATH": "/key.pem",
 			"ENABLE_BANKING_CALLBACK_URL": "https://dashboard.example/api/banking/callback",
-			"GUI_USERNAME":                "user", "GUI_PASSWORD": "pass", "GUI_SESSION_SECRET": "01234567890123456789012345678901",
-			"DATA_PROTECTION_EMAIL": "not-an-email",
+			"DATA_PROTECTION_EMAIL":       "not-an-email",
 		}},
 	}
 

@@ -26,7 +26,6 @@ type Config struct {
 	LogLevel                 string
 	SQLitePath               string
 	StorageUploadDir         string
-	StorageSecretKey         string
 	StorageMaxUploadMB       int64
 	StorageCleanupDays       int
 	ReadingListCleanupDays   int
@@ -40,11 +39,6 @@ type Config struct {
 	IncidentManagerICALURL   string
 	IncidentManagerNotifyAt  string
 	IncidentManagerEmails    []string
-	GUIUsername              string
-	GUIPassword              string
-	GUISessionSecret         string
-	APIUsername              string
-	APIPassword              string
 	EnableBankingAppID       string
 	EnableBankingPrivateKey  string
 	EnableBankingCallbackURL string
@@ -70,11 +64,6 @@ func Load() (Config, error) {
 		HostPort:                 os.Getenv("HTTP_BIND_ADDR"),
 		LogLevel:                 os.Getenv("LOG_LEVEL"),
 		SQLitePath:               os.Getenv("SQLITE_PATH"),
-		GUIUsername:              os.Getenv("GUI_USERNAME"),
-		GUIPassword:              os.Getenv("GUI_PASSWORD"),
-		GUISessionSecret:         os.Getenv("GUI_SESSION_SECRET"),
-		APIUsername:              os.Getenv("API_USERNAME"),
-		APIPassword:              os.Getenv("API_PASSWORD"),
 		EnableBankingAppID:       strings.TrimSpace(os.Getenv("ENABLE_BANKING_APPLICATION_ID")),
 		EnableBankingPrivateKey:  strings.TrimSpace(os.Getenv("ENABLE_BANKING_PRIVATE_KEY_PATH")),
 		EnableBankingCallbackURL: strings.TrimSpace(os.Getenv("ENABLE_BANKING_CALLBACK_URL")),
@@ -85,7 +74,6 @@ func Load() (Config, error) {
 
 		// storage settings
 		StorageUploadDir:       os.Getenv("STORAGE_UPLOAD_DIR"),
-		StorageSecretKey:       os.Getenv("STORAGE_SECRET_KEY"),
 		StorageMaxUploadMB:     100, // default max upload size of 100 MB
 		StorageCleanupDays:     30,
 		ReadingListCleanupDays: 30,
@@ -214,9 +202,6 @@ func validateEnableBankingConfig(cfg Config) error {
 	callbackURL, err := url.Parse(cfg.EnableBankingCallbackURL)
 	if err != nil || callbackURL.Scheme != "https" || callbackURL.Host == "" || callbackURL.User != nil {
 		return fmt.Errorf("invalid ENABLE_BANKING_CALLBACK_URL: expected an absolute HTTPS URL without user information")
-	}
-	if strings.TrimSpace(cfg.GUIUsername) == "" || strings.TrimSpace(cfg.GUIPassword) == "" || len(cfg.GUISessionSecret) < 32 {
-		return fmt.Errorf("Enable Banking requires GUI_USERNAME, GUI_PASSWORD, and GUI_SESSION_SECRET of at least 32 characters")
 	}
 	if cfg.DataProtectionEmail == "" {
 		return fmt.Errorf("DATA_PROTECTION_EMAIL is required when Enable Banking is configured")

@@ -30,7 +30,6 @@ type incidentManagerOverviewResponse struct {
 // @Summary Get upcoming incident-manager duties
 // @Tags incident-manager
 // @Produce json
-// @Security ApiBasicAuth
 // @Success 200 {object} incidentManagerOverviewResponse
 // @Failure 502 {object} apiErrorResponse
 // @Failure 503 {object} apiErrorResponse

@@ -330,7 +330,7 @@ info:
   contact: {}
   description: |-
     API documentation generated from handler annotations.
-    Protected API routes accept HTTP Basic auth with API_USERNAME and API_PASSWORD.
+    Authentication is handled by the upstream VoidAuth-protected ingress, not this application.
   title: start API
   version: 0.1.0
 paths:
@@ -365,8 +365,6 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Set or clear a local bank account alias
       tags:
       - banking
@@ -383,8 +381,6 @@ paths:
           description: Bad Gateway
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Get all connected ING account balances
       tags:
       - banking
@@ -411,8 +407,6 @@ paths:
           description: Bad Gateway
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Get recent booked transactions for all connected ING accounts
       tags:
       - banking
@@ -469,8 +463,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Get additional bookmark CSV text
       tags:
       - bookmarks
@@ -499,8 +491,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Save additional bookmark CSV text
       tags:
       - bookmarks
@@ -519,8 +509,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: List bookmarks
       tags:
       - bookmarks
@@ -557,8 +545,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Create a bookmark
       tags:
       - bookmarks
@@ -583,8 +569,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Delete a bookmark
       tags:
       - bookmarks
@@ -626,8 +610,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Update a bookmark
       tags:
       - bookmarks
@@ -666,8 +648,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Toggle bookmark hidden status
       tags:
       - bookmarks
@@ -689,8 +669,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: List bookmarks in Alfred workflow format
       tags:
       - bookmarks
@@ -724,8 +702,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Reorder bookmarks
       tags:
       - bookmarks
@@ -744,8 +720,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: List categories
       tags:
       - bookmarks
@@ -778,8 +752,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Create a category
       tags:
       - bookmarks
@@ -812,8 +784,6 @@ paths:
           description: Service Unavailable
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Get upcoming incident-manager duties
       tags:
       - incident-manager
@@ -848,8 +818,6 @@ paths:
           description: Bad request
         "503":
           description: Service unavailable
-      security:
-      - ApiBasicAuth: []
       summary: Send email message with optional attachments
       tags:
       - mail
@@ -902,8 +870,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: List reading-list items
       tags:
       - reading-list
@@ -932,8 +898,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Add reading-list item
       tags:
       - reading-list
@@ -968,8 +932,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: List uploaded storage files
       tags:
       - storage
@@ -980,10 +942,6 @@ paths:
         in: path
         name: filename
         required: true
-        type: string
-      - description: Alternative auth key for file downloads
-        in: query
-        name: secret-key
         type: string
       produces:
       - application/octet-stream
@@ -1004,8 +962,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Download a storage file
       tags:
       - storage
@@ -1042,8 +998,6 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Upload a file to server storage
       tags:
       - storage
@@ -1076,12 +1030,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      security:
-      - ApiBasicAuth: []
       summary: Upload multiple files to server storage
       tags:
       - storage
-securityDefinitions:
-  ApiBasicAuth:
-    type: basic
 swagger: "2.0"

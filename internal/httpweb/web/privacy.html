@@ -23,7 +23,7 @@
     <main>
       <p class="eyebrow">START personal dashboard</p>
       <h1>Privacy notice</h1>
-      <p class="updated">Effective 10 October 2026</p>
+      <p class="updated">Effective 5 December 2026</p>
 
       <h2>About this application</h2>
       <p>START is a private, single-user home dashboard. Its optional banking feature lets the operator connect their own ING Netherlands account through Enable Banking and display a read-only account balance.</p>
@@ -48,7 +48,7 @@
       <p>Enable Banking provides the regulated account-information connection, and ING provides the underlying account data. Their own privacy notices and terms also apply. START does not sell account data or share it for advertising.</p>
 
       <h2>Security</h2>
-      <p>The dashboard and banking endpoints require authentication. The application uses an HTTPS callback, secure session cookies, short-lived signed provider tokens, and a private signing key stored outside the web application and source repository.</p>
+      <p>Authentication for the dashboard and banking endpoints is handled by the upstream VoidAuth-protected ingress. START trusts incoming requests and does not manage login sessions; direct access to the backend must be restricted. The banking integration uses an HTTPS callback, one-time authorization state, short-lived signed provider tokens, and a private signing key stored outside the web application and source repository.</p>
 
       <h2>Contact</h2>
       {{if .ContactEmail}}
@@ -59,7 +59,7 @@
 
       <nav aria-label="Legal pages">
         <a href="/terms">Terms of use</a>
-        <a href="/login">Dashboard sign in</a>
+        <a href="/">Dashboard</a>
       </nav>
     </main>
   </body>
