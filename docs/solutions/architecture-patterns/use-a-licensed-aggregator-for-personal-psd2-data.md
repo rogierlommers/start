@@ -1,7 +1,7 @@
 ---
 title: Use a licensed aggregator for personal PSD2 account data
 date: 2026-10-10
-last_updated: 2026-10-10
+last_updated: 2026-12-05
 category: architecture-patterns
 module: ING account balance
 problem_type: architecture_pattern
@@ -30,8 +30,22 @@ Treat the authorization callback as a security boundary:
 
 - Generate at least 256 bits of random state.
 - Store state server-side with a short expiry and consume it exactly once.
-- Require an HTTPS callback and the existing authenticated dashboard session.
+- Require an HTTPS callback reachable through the VoidAuth-protected ingress. The application no longer has dashboard sessions; ingress authentication is separate from the provider's one-time consent state.
 - Keep the provider RSA key outside the repository and browser.
+
+When moving dashboard authentication to an ingress, classify authentication code by
+the boundary it protects, not by words such as "auth", "session", or "token".
+Removing the app's login and cookie middleware must not remove Enable Banking's
+signed outbound requests, stored provider session references, or one-time callback
+state. Those authorize access to ING, not access to the dashboard. The earlier
+requirement for an app-managed dashboard session no longer applies; keeping it in
+configuration validation would prevent banking from starting behind VoidAuth.
+The current acceptance checks in `internal/server/server_test.go` exercise the
+router without application credentials, while `internal/service/banking_test.go`
+retains the callback-state replay rejection check. Input validation and upload
+limits remain independent of both authentication boundaries. This is applicable
+when a private, single-operator dashboard delegates incoming authentication to a
+trusted ingress; it is not evidence that the live ingress prevents direct access.
 
 Persist only the references needed to resume access: provider session ID, account ID, display label, currency, consent expiry, and whether transaction permission was granted. Treat every account returned by an authorization session as part of one atomic replacement so reconnecting cannot leave removed accounts behind. Do not persist balances or transactions unless a later product requirement needs historical data. Cache each successful balance and recent-transaction response independently, use the same configured interval for cache freshness and background refreshes, and label only that account as stale when its provider refresh fails.
 

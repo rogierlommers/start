@@ -1,36 +1,34 @@
 # START
 
-A go backend for a home dashboard: serves HTML and APIs for login, bookmarks and storage/uploads with Gin + SQLite. It also sends quick notes by email (text/files) and includes a URL collector that scrapes titles and publishes a personal RSS feed.
+A go backend for a home dashboard: serves HTML and APIs for bookmarks and storage/uploads with Gin + SQLite. It also sends quick notes by email (text/files) and includes a URL collector that scrapes titles and publishes a personal RSS feed.
 
-## GUI Login
+## Authentication at the ingress
 
-When `GUI_USERNAME` and `GUI_PASSWORD` are configured, the HTML dashboard, `/docs`, and the JSON API require a GUI login.
-The health check endpoint at `/api/health`, reading-list RSS feed at `/api/reading-list/rss`, and bookmarklet input endpoint at `/api/reading-list/bookmarklet-input` remain public.
+VoidAuth handles authentication at the upstream ingress. This application assumes
+every incoming request has already been authenticated: it does not check credentials,
+session cookies, identity headers, or tokens. The dashboard, `/docs`, `/openapi.yaml`,
+and all API routes (including banking, mail, uploads, and downloads) are served
+without application-level authentication.
 
-Login routes:
+Only expose the backend through the VoidAuth-protected ingress. Restrict direct
+access to its listening port using private networking, firewall rules, or a
+loopback-only bind where appropriate. A request that bypasses the ingress has full
+access; the application cannot verify that VoidAuth was used. Keep input validation,
+upload limits, and security headers in place even for authenticated requests.
 
-- `GET /login`
-- `POST /login`
-- `POST /logout`
+The former `GET /login`, `POST /login`, and `POST /logout` routes have been removed,
+along with the dashboard logout button. Login and logout are managed outside this app.
+Remove `GUI_USERNAME`, `GUI_PASSWORD`, `GUI_SESSION_SECRET`, `API_USERNAME`,
+`API_PASSWORD`, and `STORAGE_SECRET_KEY` from deployment configuration; they are
+no longer read. Existing application session cookies are ignored. Storage links
+use plain file URLs without a `secret-key` query parameter, and API clients no
+longer send Basic auth credentials to this application.
 
-GUI authentication environment variables:
-
-- `GUI_USERNAME`
-- `GUI_PASSWORD`
-- `GUI_SESSION_SECRET` (recommended; set this to a stable secret of at least 32 characters to keep login sessions valid across server restarts)
-
-API basic auth environment variables (for `curl`/non-browser API access):
-
-- `API_USERNAME`
-- `API_PASSWORD`
-
-If `API_USERNAME` and `API_PASSWORD` are set, protected API routes also accept HTTP Basic auth.
-
-Create a Basic auth header from your configured API credentials:
-
-`echo "Authorization: Basic $(printf '%s:%s' "api_user" "api_password" | base64)"`
-
-If `GUI_SESSION_SECRET` is not set, the server falls back to an in-memory random secret and existing login sessions are invalidated on each restart.
+Ingress policy determines whether health checks, legal pages (`/privacy`, `/terms`),
+the reading-list RSS feed, and bookmarklet input are externally public. If Enable
+Banking needs public legal-page URLs, configure those exceptions at the ingress.
+SMTP credentials and Enable Banking signing/consent remain required for their
+outbound integrations; they are independent of dashboard authentication.
 
 ## AI Skill
 
@@ -93,7 +91,7 @@ and the body includes each event's summary, time, location, and description when
 Cancelled events are omitted. The worker is disabled when
 `INCIDENT_MANAGER_ICAL_URL` is empty.
 
-The protected `GET /api/incident-manager` endpoint returns duties overlapping
+The `GET /api/incident-manager` endpoint returns duties overlapping
 today and the next 13 days. The homepage exposes the same read-only overview in
 the **Incident Manager** tab next to **Reading List**, including explicit empty
 and feed-error states.
@@ -166,9 +164,10 @@ DATA_PROTECTION_EMAIL='you@example.com'
 ```
 
 All three required values must be present or all must be empty. The callback must use
-HTTPS. Enabling banking also requires `GUI_USERNAME`, `GUI_PASSWORD`, and a stable
-`GUI_SESSION_SECRET` of at least 32 characters because the banking routes contain
-sensitive financial data. `DATA_PROTECTION_EMAIL` must be the bare email address
+HTTPS. Protect the banking routes, including `/api/banking/callback`, at the
+VoidAuth ingress because they contain sensitive financial data. Ensure the browser
+can return from ING through that ingress to the exact registered callback URL.
+`DATA_PROTECTION_EMAIL` must be the bare email address
 published on the public `/privacy` and `/terms` pages. Register these URLs with Enable
 Banking:
 
@@ -177,8 +176,8 @@ https://your-dashboard.example/privacy
 https://your-dashboard.example/terms
 ```
 
-After restarting the service, sign in to the dashboard and select **Connect ING**. Enable
-Banking redirects to ING for approval and then returns to the protected callback. The
+After restarting the service, open the dashboard through VoidAuth and select **Connect ING**. Enable
+Banking redirects to ING for approval and then returns to the callback through the ingress. The
 application stores and displays every account returned by ING, in provider order.
 
 Successful balance responses are cached independently in memory for 60 minutes by default.
@@ -205,7 +204,7 @@ characters. An empty value restores the ING-provided name. Aliases are stored se
 from provider sessions using Enable Banking's stable account identification hash, so they
 survive consent renewal and account-session replacement. They only affect this dashboard.
 
-The protected `GET /api/banking/balance` response contains the overall connection
+The `GET /api/banking/balance` response contains the overall connection
 `status` and an `accounts` array. Balance fields exist only on entries inside `accounts`;
 the former top-level single-account fields have been removed.
 
@@ -226,8 +225,7 @@ The bookmarklet endpoint adds the incoming `url` as a new reading-list item and 
 
 New reading-list items also record the request's client IP (`client_ip`), user agent
 (`user_agent`), and referring site origin (`referer`, without path or query). These
-fields appear in `GET /api/reading-list/items` (and the add-item response), which are
-protected when GUI authentication is configured, but **not** in the public RSS feed or bookmarklet
+fields appear in `GET /api/reading-list/items` (and the add-item response), but **not** in the RSS feed or bookmarklet
 confirmation page. Existing items have empty values; the migration cannot recover
 past request details. `client_ip` uses the first valid IP from `X-Forwarded-For`
 when present (as set by Caddy), otherwise the direct connection's IP. This header

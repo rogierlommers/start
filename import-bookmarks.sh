@@ -2,13 +2,10 @@
 set -euo pipefail
 
 BASE_URL="http://localhost:3000"
-API_USERNAME=""
-API_PASSWORD=""
 
 create_category() {
 	local name="$1"
 	curl "${BASE_URL}/api/categories" --request POST \
-		-u "${API_USERNAME}:${API_PASSWORD}" \
 		--header "Content-Type: application/json" \
 		--data "{\"name\":\"${name}\"}"
 }
@@ -18,7 +15,6 @@ create_bookmark() {
 	local url="$2"
 	local category_id="$3"
 	curl "${BASE_URL}/api/bookmarks" --request POST \
-		-u "${API_USERNAME}:${API_PASSWORD}" \
 		--header "Content-Type: application/json" \
 		--data "{\"category_id\":${category_id},\"title\":\"${title}\",\"url\":\"${url}\"}"
 }
