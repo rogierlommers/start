@@ -1,4 +1,3 @@
-basePath: /
 definitions:
   httpapi.addReadingListItemRequest:
     properties:
@@ -330,7 +329,7 @@ info:
   contact: {}
   description: |-
     API documentation generated from handler annotations.
-    Authentication is handled by the upstream VoidAuth-protected ingress, not this application.
+    Dashboard routes trust the upstream VoidAuth ingress; /api/external routes require API_TOKEN.
   title: start API
   version: 0.1.0
 paths:
@@ -755,6 +754,140 @@ paths:
       summary: Create a category
       tags:
       - bookmarks
+  /api/external/bookmarks:
+    get:
+      parameters:
+      - description: Include hidden bookmarks
+        in: query
+        name: include_hidden
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/httpapi.bookmarkResponse'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+      security:
+      - ExternalBearerAuth: []
+      summary: List bookmarks using an API token
+      tags:
+      - external
+  /api/external/bookmarks/alfred:
+    get:
+      parameters:
+      - description: Include hidden bookmarks
+        in: query
+        name: include_hidden
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/httpapi.alfredBookmarksResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+      security:
+      - ExternalBearerAuth: []
+      summary: List bookmarks in Alfred format using an API token
+      tags:
+      - external
+  /api/external/reading-list/items:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Reading-list payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/httpapi.addReadingListItemRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/httpapi.readingListItemResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+      security:
+      - ExternalBearerAuth: []
+      summary: Add reading-list item using an API token
+      tags:
+      - external
+  /api/external/reading-list/rss:
+    get:
+      produces:
+      - application/rss+xml
+      responses:
+        "200":
+          description: RSS feed XML
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+      security:
+      - ExternalBearerAuth: []
+      - ExternalQueryToken: []
+      summary: Reading-list RSS feed using an API token
+      tags:
+      - external
   /api/health:
     get:
       produces:
@@ -824,26 +957,22 @@ paths:
   /api/reading-list/bookmarklet-input:
     get:
       parameters:
-      - description: URL to add
+      - description: URL to review; GET never saves it
         in: query
         name: url
         required: true
         type: string
-      - description: Deprecated; accepted for bookmarklet compatibility
+      - description: Optional title
         in: query
-        name: return_to
+        name: title
         type: string
       produces:
-      - application/json
+      - text/html
       responses:
         "200":
-          description: Saved-item confirmation page
+          description: Save form with a CSRF token
           schema:
             type: string
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/httpapi.readingListItemResponse'
         "400":
           description: Bad Request
           schema:
@@ -852,7 +981,48 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
-      summary: Add reading-list item from bookmarklet query
+      summary: Review a bookmarklet URL before saving (VoidAuth ingress required)
+      tags:
+      - reading-list
+    post:
+      consumes:
+      - application/x-www-form-urlencoded
+      parameters:
+      - description: URL to save
+        in: formData
+        name: url
+        required: true
+        type: string
+      - description: Optional title
+        in: formData
+        name: title
+        type: string
+      - description: Token from the save form; matching secure cookie and same-origin
+          Origin header required
+        in: formData
+        name: csrf_token
+        required: true
+        type: string
+      produces:
+      - text/html
+      responses:
+        "200":
+          description: Saved-item confirmation page
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+      summary: Save a reviewed bookmarklet URL (VoidAuth ingress and CSRF checks required)
       tags:
       - reading-list
   /api/reading-list/items:
@@ -892,6 +1062,10 @@ paths:
             $ref: '#/definitions/httpapi.readingListItemResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "415":
+          description: Unsupported Media Type
           schema:
             $ref: '#/definitions/httpapi.apiErrorResponse'
         "500":
@@ -1033,4 +1207,16 @@ paths:
       summary: Upload multiple files to server storage
       tags:
       - storage
+securityDefinitions:
+  ExternalBearerAuth:
+    description: Send Bearer followed by the configured API_TOKEN.
+    in: header
+    name: Authorization
+    type: apiKey
+  ExternalQueryToken:
+    description: API_TOKEN query alternative for the external RSS route only. Prefer
+      the Bearer header.
+    in: query
+    name: token
+    type: apiKey
 swagger: "2.0"

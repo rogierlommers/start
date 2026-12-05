@@ -1,7 +1,15 @@
 // @title start API
 // @version 0.1.0
 // @description API documentation generated from handler annotations.
-// @description Authentication is handled by the upstream VoidAuth-protected ingress, not this application.
+// @description Dashboard routes trust the upstream VoidAuth ingress; /api/external routes require API_TOKEN.
+// @securityDefinitions.apikey ExternalBearerAuth
+// @in header
+// @name Authorization
+// @description Send Bearer followed by the configured API_TOKEN.
+// @securityDefinitions.apikey ExternalQueryToken
+// @in query
+// @name token
+// @description API_TOKEN query alternative for the external RSS route only. Prefer the Bearer header.
 // @BasePath /
 package main
 

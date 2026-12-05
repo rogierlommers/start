@@ -11,6 +11,7 @@ var configEnvKeys = []string{
 	"HTTP_BIND_ADDR",
 	"LOG_LEVEL",
 	"SQLITE_PATH",
+	"API_TOKEN",
 	"STORAGE_UPLOAD_DIR",
 	"STORAGE_MAX_UPLOAD_MB",
 	"STORAGE_CLEANUP_DAYS",
@@ -68,6 +69,9 @@ func TestLoadDefaults(t *testing.T) {
 		if cfg.EnableAccessLogs {
 			t.Fatal("EnableAccessLogs = true, want false")
 		}
+		if cfg.APIToken != "" {
+			t.Fatal("APIToken should be empty by default")
+		}
 	})
 }
 
@@ -76,6 +80,7 @@ func TestLoadParsesOverrides(t *testing.T) {
 		"HTTP_BIND_ADDR":                       "127.0.0.1:3000",
 		"LOG_LEVEL":                            "debug",
 		"SQLITE_PATH":                          "  /tmp/start.db  ",
+		"API_TOKEN":                            "  test-external-token  ",
 		"STORAGE_UPLOAD_DIR":                   "/tmp/uploads",
 		"STORAGE_MAX_UPLOAD_MB":                "256",
 		"STORAGE_CLEANUP_DAYS":                 "14",
@@ -111,6 +116,9 @@ func TestLoadParsesOverrides(t *testing.T) {
 		}
 		if cfg.SQLitePath != "/tmp/start.db" {
 			t.Fatalf("SQLitePath = %q, want %q", cfg.SQLitePath, "/tmp/start.db")
+		}
+		if cfg.APIToken != "test-external-token" {
+			t.Fatal("APIToken override was not loaded and trimmed")
 		}
 		if cfg.StorageUploadDir != "/tmp/uploads" {
 			t.Fatalf("StorageUploadDir = %q, want %q", cfg.StorageUploadDir, "/tmp/uploads")

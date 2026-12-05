@@ -16,7 +16,7 @@ Your goals:
 The backend serves:
 
 1. HTML views and JSON APIs.
-2. A dashboard that trusts requests authenticated by the upstream VoidAuth ingress; no in-app login or sessions.
+2. A dashboard that trusts the upstream VoidAuth ingress (no in-app login or sessions), plus narrowly scoped `/api/external/` routes protected by `API_TOKEN`.
 3. Bookmarks feature.
 4. Storage/uploads endpoints.
 5. Quick note sending by email (text and file attachments).
@@ -41,7 +41,8 @@ Core stack:
 
 1. Validate and sanitize all user input, especially file uploads and URL ingestion.
 2. Use parameterized SQL queries; never build SQL with untrusted input.
-3. Preserve the upstream ingress trust boundary and outbound provider authorization; avoid leaking sensitive details in errors.
+3. Preserve the ingress, external API token, and outbound provider authorization boundaries; never expose tokens in the frontend, logs, or errors.
+   Browser bookmarklets use a VoidAuth-protected GET form and CSRF-protected POST, never a shared API token or a write-on-GET route. The form's hidden CSRF nonce is not an API credential.
 4. Treat email, RSS, and scraper inputs/outputs as untrusted data.
 5. Limit file handling risk: validate size, content type, and storage path.
 6. Do not introduce secrets into source code, logs, tests, or docs.
@@ -99,5 +100,5 @@ Unless requested, do not:
 
 1. Rewrite large modules that are unrelated to the task.
 2. Introduce heavy new dependencies.
-3. Introduce application-level authentication or change storage paths broadly.
+3. Introduce dashboard authentication, expand external API permissions, or change storage paths broadly.
 4. Alter HTML/API contracts in ways that break existing dashboard usage.

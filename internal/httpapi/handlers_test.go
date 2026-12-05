@@ -358,7 +358,7 @@ func TestReadingListHandlersAndRSS(t *testing.T) {
 	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Fatalf("bookmarklet confirmation content type = %q, want text/html", got)
 	}
-	for _, want := range []string{"Saved to your reading list", "example.net", "https://example.net", "Open saved page"} {
+	for _, want := range []string{"Save to your reading list", "https://example.net", `method="post"`, `name="csrf_token"`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("bookmarklet confirmation body = %q, want %q", rec.Body.String(), want)
 		}
@@ -369,18 +369,16 @@ func TestReadingListRequestDiagnosticsStayOutOfPublicRSS(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router, _ := newAPITestRouter(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/reading-list/bookmarklet-input?url=https%3A%2F%2Fexample.com%2F", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/reading-list/items", strings.NewReader(`{"url":"https://example.com/"}`))
+	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "192.0.2.10:54321"
 	req.Header.Set("User-Agent", "ReadingListTest/1.0")
 	req.Header.Set("Referer", "https://example.com/article?token=private#section")
 	req.Header.Set("X-Forwarded-For", "203.0.113.99, 192.0.2.10")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("bookmarklet status = %d, want 200", rec.Code)
-	}
-	if strings.Contains(rec.Body.String(), "192.0.2.10") || strings.Contains(rec.Body.String(), "ReadingListTest") {
-		t.Fatalf("public confirmation leaked request diagnostics: %q", rec.Body.String())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add-item status = %d, want 201", rec.Code)
 	}
 
 	rec = performJSONRequest(router, http.MethodGet, "/api/reading-list/items", "")

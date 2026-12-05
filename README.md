@@ -4,13 +4,13 @@ A go backend for a home dashboard: serves HTML and APIs for bookmarks and storag
 
 ## Authentication at the ingress
 
-VoidAuth handles authentication at the upstream ingress. This application assumes
-every incoming request has already been authenticated: it does not check credentials,
-session cookies, identity headers, or tokens. The dashboard, `/docs`, `/openapi.yaml`,
-and all API routes (including banking, mail, uploads, and downloads) are served
-without application-level authentication.
+VoidAuth handles dashboard authentication at the upstream ingress. The dashboard,
+`/docs`, `/openapi.yaml`, and existing API routes trust that ingress and do not check
+credentials, session cookies, or identity headers. The dedicated `/api/external/`
+routes are the exception: they require the shared `API_TOKEN` described below.
 
-Only expose the backend through the VoidAuth-protected ingress. Restrict direct
+Only expose the backend through the ingress. Keep every route except the explicitly
+token-protected external routes behind VoidAuth. Restrict direct
 access to its listening port using private networking, firewall rules, or a
 loopback-only bind where appropriate. A request that bypasses the ingress has full
 access; the application cannot verify that VoidAuth was used. Keep input validation,
@@ -24,11 +24,74 @@ no longer read. Existing application session cookies are ignored. Storage links
 use plain file URLs without a `secret-key` query parameter, and API clients no
 longer send Basic auth credentials to this application.
 
-Ingress policy determines whether health checks, legal pages (`/privacy`, `/terms`),
-the reading-list RSS feed, and bookmarklet input are externally public. If Enable
-Banking needs public legal-page URLs, configure those exceptions at the ingress.
+Ingress policy determines whether health checks and legal pages (`/privacy`,
+`/terms`) are externally public. The browser bookmarklet's GET and POST routes must
+remain protected by VoidAuth. If Enable Banking needs public legal-page URLs,
+configure those exceptions at the ingress.
 SMTP credentials and Enable Banking signing/consent remain required for their
 outbound integrations; they are independent of dashboard authentication.
+
+### External API token
+
+Set `API_TOKEN` to a long, randomly generated secret and restart the service.
+An unset, empty, or whitespace-only value disables external access: external
+routes return `503`, never anonymous access. Missing or invalid credentials return
+`401` with a Bearer challenge. This is one shared token, not separate user accounts
+or per-user permissions; rotating it revokes every client's old token.
+
+Only these external routes exist:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/external/reading-list/items` | Add an item using the existing JSON payload |
+| GET | `/api/external/reading-list/rss` | Fetch the reading list as RSS |
+| GET | `/api/external/bookmarks` | Fetch bookmarks as JSON |
+| GET | `/api/external/bookmarks/alfred` | Fetch bookmarks in Alfred format, including additional CSV entries |
+
+Both bookmark endpoints support `?include_hidden=true`. External routes reuse the
+existing handlers and response formats; they do not grant banking, mail, storage,
+bookmark-write, or reading-list diagnostics access. The dashboard does not receive
+the token and continues using the original VoidAuth-protected routes.
+
+Send `Authorization: Bearer <token>` on external requests. For example, using an
+already configured local `API_TOKEN` environment variable:
+
+```sh
+curl --header "Authorization: Bearer ${API_TOKEN}" \
+  https://your-dashboard.example/api/external/bookmarks
+
+curl --header "Authorization: Bearer ${API_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data '{"url":"https://example.com/article","title":"Read later"}' \
+  https://your-dashboard.example/api/external/reading-list/items
+```
+
+For RSS readers that cannot set headers, only the external RSS endpoint also
+accepts `?token={urlEncodedToken}`. When a request
+supplies an Authorization header it takes precedence; invalid headers do not fall
+back to a query token. Duplicate query tokens are rejected.
+
+Use HTTPS. Query-token URLs are secrets: do not share them, and redact or suppress
+them in ingress/access logs, monitoring, and analytics. They may remain in browser
+history and RSS-reader settings. The app's Gin access logger
+omits all query strings. After authentication, query tokens are removed from the
+request URL before downstream handlers or panic recovery can inspect it. External
+responses use `Cache-Control: no-store`.
+RSS channel links do not copy the authentication token
+into outgoing links; the existing `Referrer-Policy: no-referrer` remains enabled.
+
+**Ingress setup:** bypass VoidAuth only for the four external method/path pairs
+above (or their dedicated namespace), allowing the app to validate the token.
+Keep the original `/api/reading-list/*` and `/api/bookmarks*` routes behind VoidAuth;
+making all of `/api/` public would bypass protection on the original endpoints.
+Do not strip the Authorization header before forwarding external requests. This
+repository change does not configure or verify your live VoidAuth ingress.
+
+The token-authenticated external bookmarklet endpoint has been removed. Browser
+bookmarklets use the VoidAuth-protected form flow below and never contain
+`API_TOKEN`. The JSON reading-list add endpoints require
+`Content-Type: application/json` (otherwise `415`); this prevents simple cross-site
+HTML forms from bypassing the browser save flow.
 
 ## AI Skill
 
@@ -216,12 +279,41 @@ Reading-list endpoints:
 - `GET /api/reading-list/items`
 - `GET /api/reading-list/rss`
 - `GET /api/reading-list/bookmarklet-input?url={encodedUrl}`
+- `POST /api/reading-list/bookmarklet-input` (browser form submission only)
 
 Reading-list cleanup environment variables:
 
 - `READING_LIST_CLEANUP_DAYS` (optional, defaults to `30`; set to `0` to disable scheduled cleanup)
 
-The bookmarklet endpoint adds the incoming `url` as a new reading-list item and displays a confirmation page with the saved site's details. It does not redirect to the saved site.
+The bookmarklet opens a **Save to your reading list** form through VoidAuth. Its
+GET request only displays the proposed URL and optional title; opening, refreshing,
+or revisiting that URL does not create an item. Select **Save** to submit a
+CSRF-protected POST. The response shows the saved site's details and an **Open
+saved page** link, without automatically navigating to that site. `return_to` is
+ignored for compatibility.
+
+The form uses a random nonce in a hidden field and a host-only
+`__Host-start_reading_list_csrf` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
+15-minute browser lifetime). A save requires that cookie, a matching form nonce,
+and a same-origin `Origin` header. This is a CSRF cookie, not an app login session
+or API token. Opening another form replaces it; saving clears it. If a form is
+expired or superseded, reopen the bookmarklet before saving. Invalid submissions
+return `403` without writing. Form bodies are limited to 16 KiB.
+
+Use **HTTPS** for the browser flow so the secure host-prefixed cookie works.
+The ingress must protect both methods on `/api/reading-list/bookmarklet-input`,
+preserve the public `Host` and `Origin` headers, and set `X-Forwarded-Proto: https`
+when it terminates TLS. VoidAuth must return the browser to the original form URL
+after login. Keep the backend port private. The form uses
+`Referrer-Policy: same-origin` so browsers retain Origin on its POST without
+leaking the URL to other sites; the saved confirmation uses `no-referrer`.
+Do not override the form's policy with `no-referrer` at the ingress, as that can
+make browsers submit `Origin: null` and fail the same-origin check.
+
+Browser-item provenance describes the save POST, not the initial navigation from
+the source website. Its referrer, when sent, is the dashboard's origin. The
+existing JSON add API remains available to non-browser clients using Bearer auth
+at `/api/external/reading-list/items`.
 
 New reading-list items also record the request's client IP (`client_ip`), user agent
 (`user_agent`), and referring site origin (`referer`, without path or query). These
@@ -238,4 +330,10 @@ were recorded.
 
 Bookmarklet one-liner:
 
-`javascript:(()=>{const cur=location.href;location.href='http://127.0.0.1:3000/api/reading-list/bookmarklet-input?url='+encodeURIComponent(cur)+'&_='+Date.now()})()`
+Replace `https://your-dashboard.example` with your VoidAuth-protected dashboard
+origin. No credential is needed in the bookmarklet:
+
+`javascript:(()=>{location.href='https://your-dashboard.example/api/reading-list/bookmarklet-input?url='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title)})()`
+
+If you previously embedded `API_TOKEN` in a bookmarklet or its URL, remove it and
+rotate `API_TOKEN` to revoke copies that may remain in browser history or logs.

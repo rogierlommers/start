@@ -36,7 +36,8 @@ func NewHTTPServer(cfg config.Config, appBuildTime string) (*ServerContext, erro
 
 	if cfg.EnableAccessLogs {
 		logrus.Info("access logs are enabled")
-		router.Use(gin.Logger())
+		// RSS readers can pass tokens in URLs; never log queries.
+		router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}))
 	} else {
 		logrus.Info("access logs are disabled")
 	}
@@ -92,6 +93,7 @@ func NewHTTPServer(cfg config.Config, appBuildTime string) (*ServerContext, erro
 
 	// register API and web handlers
 	httpapi.Register(router, svc, cfg)
+	httpapi.RegisterExternal(router, svc, cfg)
 	httpweb.Register(router, appBuildTime)
 
 	return &ServerContext{

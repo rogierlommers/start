@@ -25,6 +25,7 @@ func TestNewHTTPServerServesRoutesWithoutAppAuthentication(t *testing.T) {
 		HostPort:               "127.0.0.1:0",
 		ReadHeaderTimeout:      2 * time.Second,
 		SQLitePath:             filepath.Join(dir, "start.db"),
+		APIToken:               "test-api-token",
 		StorageUploadDir:       filepath.Join(dir, "uploads"),
 		StorageMaxUploadMB:     1,
 		StorageCleanupDays:     0,
@@ -81,6 +82,21 @@ func TestNewHTTPServerServesRoutesWithoutAppAuthentication(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	for _, path := range []string{"/api/external/bookmarks", "/api/external/bookmarks/alfred", "/api/external/reading-list/rss"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		ctx.Server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s without token status = %d", path, rec.Code)
+		}
+		req.Header.Set("Authorization", "Bearer test-api-token")
+		rec = httptest.NewRecorder()
+		ctx.Server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s with token status = %d", path, rec.Code)
+		}
 	}
 
 	// Mutating requests also reach their handlers without a session or auth header.

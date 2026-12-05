@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"html/template"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -150,9 +151,15 @@ func readingListRequestDiagnostics(r *http.Request) (clientIP, userAgent, refere
 // @Param request body addReadingListItemRequest true "Reading-list payload"
 // @Success 201 {object} readingListItemResponse
 // @Failure 400 {object} apiErrorResponse
+// @Failure 415 {object} apiErrorResponse
 // @Failure 500 {object} apiErrorResponse
 // @Router /api/reading-list/items [post]
 func (h handlers) addReadingListItem(c *gin.Context) {
+	mediaType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		c.JSON(http.StatusUnsupportedMediaType, apiErrorResponse{Error: "Content-Type must be application/json"})
+		return
+	}
 	var req addReadingListItemRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, apiErrorResponse{Error: "invalid JSON body"})
@@ -177,57 +184,6 @@ func (h handlers) addReadingListItem(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, readingListItemToResponse(item))
-}
-
-// addReadingListItemFromBookmarklet godoc
-// @Summary Add reading-list item from bookmarklet query
-// @Tags reading-list
-// @Produce json
-// @Param url query string true "URL to add"
-// @Param return_to query string false "Deprecated; accepted for bookmarklet compatibility"
-// @Success 201 {object} readingListItemResponse
-// @Success 200 {string} string "Saved-item confirmation page"
-// @Failure 400 {object} apiErrorResponse
-// @Failure 500 {object} apiErrorResponse
-// @Router /api/reading-list/bookmarklet-input [get]
-func (h handlers) addReadingListItemFromBookmarklet(c *gin.Context) {
-	rawURL := strings.TrimSpace(c.Query("url"))
-	if rawURL == "" {
-		c.JSON(http.StatusBadRequest, apiErrorResponse{Error: "url query parameter is required"})
-		return
-	}
-
-	// Be lenient with pasted bookmarklet formats that may include surrounding quotes.
-	rawURL = strings.Trim(rawURL, "'\"")
-
-	clientIP, userAgent, referer := readingListRequestDiagnostics(c.Request)
-	item, err := h.svc.AddReadingListItem(c.Request.Context(), service.AddReadingListItemInput{
-		URL: rawURL, ClientIP: clientIP, UserAgent: userAgent, Referer: referer,
-	})
-	if err != nil {
-		if errors.Is(err, service.ErrInvalidReadingListInput) {
-			c.JSON(http.StatusBadRequest, apiErrorResponse{Error: err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, apiErrorResponse{Error: "failed to add reading list item"})
-		return
-	}
-
-	parsed, _ := url.Parse(item.URL)
-	title := strings.TrimSpace(item.Title)
-	if title == "" {
-		title = parsed.Host
-	}
-	c.Header("Content-Type", "text/html; charset=utf-8")
-	if err := readingListSavedPage.Execute(c.Writer, readingListSavedPageData{
-		Title:   title,
-		Host:    parsed.Host,
-		URL:     item.URL,
-		SavedAt: item.CreatedAt.Format("2 January 2006, 15:04 MST"),
-	}); err != nil {
-		// The template is static and parsed at startup; this is only a defensive response.
-		return
-	}
 }
 
 // listReadingListItems godoc
@@ -287,7 +243,7 @@ func (h handlers) getReadingListRSS(c *gin.Context) {
 		Version: "2.0",
 		Channel: rssChannel{
 			Title:       "start reading list",
-			Link:        baseURL + "/api/reading-list/rss",
+			Link:        baseURL + c.Request.URL.Path,
 			Description: "Reading list feed from start",
 			Items:       channelItems,
 		},

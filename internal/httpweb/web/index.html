@@ -140,7 +140,7 @@
             <button onclick="loadReadingListItems()" class="text-xs text-rose-600 hover:underline">Refresh</button>
           </div>
         </div>
-        <p class="mb-3 text-xs text-gray-500">Drag the bookmarklet button to your browser bookmarks bar, then click it on any page to save that URL.</p>
+        <p class="mb-3 text-xs text-gray-500">Drag the bookmarklet button to your browser bookmarks bar. Click it on a page, then review the address and select Save through VoidAuth. No API token is needed.</p>
         <ul id="reading-list-items" class="divide-y divide-gray-100 text-sm text-gray-700 min-h-[2rem]">
           <li class="py-2 text-xs text-gray-400">Loading…</li>
         </ul>
@@ -871,7 +871,7 @@
         if (!link) return
 
         const apiBase = window.location.origin
-        const bookmarklet = `javascript:(()=>{const cur=location.href;location.href='${apiBase}/api/reading-list/bookmarklet-input?url='+encodeURIComponent(cur)+'&_='+Date.now()})()`
+        const bookmarklet = `javascript:(()=>{const cur=location.href;location.href='${apiBase}/api/reading-list/bookmarklet-input?url='+encodeURIComponent(cur)+'&title='+encodeURIComponent(document.title)})()`
         link.setAttribute('href', bookmarklet)
       }
 

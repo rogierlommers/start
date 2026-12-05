@@ -25,6 +25,7 @@ type Config struct {
 	EnableAccessLogs         bool
 	LogLevel                 string
 	SQLitePath               string
+	APIToken                 string
 	StorageUploadDir         string
 	StorageMaxUploadMB       int64
 	StorageCleanupDays       int
@@ -64,6 +65,7 @@ func Load() (Config, error) {
 		HostPort:                 os.Getenv("HTTP_BIND_ADDR"),
 		LogLevel:                 os.Getenv("LOG_LEVEL"),
 		SQLitePath:               os.Getenv("SQLITE_PATH"),
+		APIToken:                 strings.TrimSpace(os.Getenv("API_TOKEN")),
 		EnableBankingAppID:       strings.TrimSpace(os.Getenv("ENABLE_BANKING_APPLICATION_ID")),
 		EnableBankingPrivateKey:  strings.TrimSpace(os.Getenv("ENABLE_BANKING_PRIVATE_KEY_PATH")),
 		EnableBankingCallbackURL: strings.TrimSpace(os.Getenv("ENABLE_BANKING_CALLBACK_URL")),

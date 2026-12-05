@@ -1,7 +1,7 @@
 ---
 title: Trace public bookmarklet inserts with private request provenance
 date: 2026-11-03
-last_updated: 2026-11-03
+last_updated: 2026-12-05
 category: architecture-patterns
 module: reading list
 problem_type: architecture_pattern
@@ -17,17 +17,61 @@ tags: [reading-list, rss, bookmarklet, diagnostics, privacy]
 
 ## Context
 
-Several reading-list RSS items can have the same URL and GUID but different publication dates. The RSS handler is read-only: it lists database rows, so distinct dates indicate distinct inserts rather than a feed reader inventing new records. The public bookmarklet GET route inserts a row on every visit; a browser retry, visited bookmarklet URL, or other requester could have produced the additional visits, but the historical rows alone cannot identify which one did.
+Several reading-list RSS items can have the same URL and GUID but different publication dates. The RSS handler is read-only: it lists database rows, so distinct dates indicate distinct inserts rather than a feed reader inventing new records. The earlier public bookmarklet GET route inserted a row on every visit; a browser retry, visited bookmarklet URL, or other requester could have produced the additional visits, but the historical rows alone cannot identify which one did. The current browser GET is read-only and displays a save form; insertion requires an explicit, CSRF-protected POST through the VoidAuth ingress.
 
 ## Guidance
 
-Capture provenance at the request boundary of **both** add routes, before calling the service: a claimed client IP, a bounded user agent, and only the origin of the optional referrer. Carry it through the service into SQLite alongside the URL and timestamp. Include the diagnostics in the reading-list JSON endpoint and show them behind an expandable detail in the dashboard (both protected when GUI authentication is configured); keep them out of the public RSS feed and bookmarklet confirmation page. The additive migration in `internal/repository/sqlite_migrations.go` gives existing rows empty fields rather than guessing historical values. The dashboard renders an explicit no-details state for those earlier rows rather than implying the missing fields identify a requester.
+Capture provenance at the request boundary of **both** add handlers, before calling the service: a claimed client IP, a bounded user agent, and only the origin of the optional referrer. Carry it through the service into SQLite alongside the URL and timestamp. Include the diagnostics in the original reading-list JSON endpoint and show them behind an expandable detail in the dashboard, both protected at the VoidAuth ingress; keep them out of the RSS feed and bookmarklet confirmation page. The additive migration in `internal/repository/sqlite_migrations.go` gives existing rows empty fields rather than guessing historical values. The dashboard renders an explicit no-details state for those earlier rows rather than implying the missing fields identify a requester.
+
+Non-browser clients now use dedicated `/api/external/` routes protected by one
+shared `API_TOKEN`. The original dashboard API must remain behind VoidAuth:
+exempting the whole `/api/` prefix would expose the unguarded original routes.
+Separate route registration makes the authentication boundary explicit without
+embedding the shared secret in browser code. Both the browser save POST and the
+external JSON add handler collect provenance before calling the service. Browser
+provenance now describes the save POST from the dashboard, not the initial
+navigation from the source website; older rows retain their original provenance. External
+read access includes RSS and bookmarks, not the diagnostic reading-list JSON route;
+the add-item JSON response still carries the provenance of that new request.
+
+RSS readers may need URL credentials because they cannot supply headers.
+Restrict query-token acceptance to the external RSS route only; other
+external routes require a Bearer header. Referrer-origin truncation alone does not
+protect a token in the request URL: the Gin access logger also needs
+`SkipQueryString: true`. Strip query credentials from both the request URL and
+`RequestURI` after authentication, before downstream handlers and recovery can
+dump the request. Keep tokens out of generated feed and confirmation links,
+mark external responses `no-store`, and treat ingress logs, browser history, and
+saved feed URLs as separate disclosure risks. An empty configured token must deny
+external access, not turn it into anonymous access. These boundaries are exercised
+in `internal/httpapi/external_test.go` and `internal/server/api_token_test.go`.
+
+Do not treat a browser bookmarklet as an API client that needs the shared token.
+Use the existing VoidAuth-protected origin to show a save form, keep GET
+read-only, and save through POST with a random double-submit CSRF nonce in a
+secure host-prefixed cookie and a hidden field. The cookie's `__Host-` prefix,
+absent Domain, and Path `/` prevent a sibling domain from planting it; the POST
+also requires an exact same-origin Origin header. This nonce does not authenticate
+the operator or replace VoidAuth. The removed external bookmarklet route must not
+be recreated as a way around these browser checks.
+
+There are two easy-to-miss bypasses when adding that form. First, a global
+`Referrer-Policy: no-referrer` can cause normal form POSTs to send `Origin: null`.
+The form therefore uses `same-origin`, which preserves the same-origin POST
+context without leaking the reviewed URL to other sites; the saved confirmation
+returns to `no-referrer`. Second, Gin's `ShouldBindJSON` does not itself enforce
+Content-Type. The JSON add handler requires `application/json` so a simple
+cross-site `text/plain` form cannot bypass the guarded browser save POST. Tests in
+`internal/httpapi/bookmarklet_test.go` exercise the non-mutating GET, forged POSTs,
+escaping, and forwarded HTTPS scheme; `internal/server/bookmarklet_test.go`
+exercises a real HTTPS form/cookie round trip. These tests do not verify the live
+VoidAuth configuration or a browser's login redirects.
 
 The operator chose to use `X-Forwarded-For` from Caddy so the stored IP reflects the visitor rather than Caddy's LAN address. The handler takes the first valid IP in that header and falls back to `RemoteAddr` when it is absent or invalid. This deliberately trusts a claim supplied by the requester: anyone who can reach the backend port directly can forge it. Restrict direct access to the backend or correlate with Caddy access logs when attribution matters. A user agent or referrer may also be missing or fabricated; even a real IP may represent a shared connection.
 
 ## Why This Matters
 
-RSS items are public, while IPs and browser details can identify visitors. Putting diagnostics in RSS would turn an investigation aid into a privacy leak. Configure GUI authentication before exposing the JSON API to the internet; without it, that endpoint is not private either. Capturing diagnostics only when new rows are created also makes clear why a migration cannot answer who created earlier duplicates.
+RSS readers need saved URLs and dates, while IPs and browser details can identify visitors. Putting diagnostics in RSS would turn an investigation aid into a privacy leak. Protect the original JSON API at the VoidAuth ingress before exposing the application to the internet; backend requests bypassing that ingress are not authenticated by the original routes. Capturing diagnostics only when new rows are created also makes clear why a migration cannot answer who created earlier duplicates.
 
 ## When to Apply
 
