@@ -1,6 +1,10 @@
 package httpapi
 
 import (
+	"errors"
+	"mime"
+	"net/http"
+
 	"start/internal/config"
 	"start/internal/httpmiddleware"
 	"start/internal/service"
@@ -16,9 +20,51 @@ func RegisterExternal(router gin.IRouter, svc *service.Service, cfg config.Confi
 	bearer := httpmiddleware.RequireAPIToken(cfg.APIToken, false)
 	queryOrBearer := httpmiddleware.RequireAPIToken(cfg.APIToken, true)
 	external.POST("/reading-list/items", bearer, h.addExternalReadingListItem)
+	external.POST("/mail/send", bearer, h.sendExternalMail)
 	external.GET("/reading-list/rss", queryOrBearer, h.getExternalReadingListRSS)
 	external.GET("/bookmarks", bearer, h.listExternalBookmarks)
 	external.GET("/bookmarks/alfred", bearer, h.listExternalBookmarksAlfred)
+}
+
+const maxExternalMailBytes = 32 * 1024 * 1024
+
+// sendExternalMail godoc
+// @Summary Queue email using an API token
+// @Description Uses the same mail payload as Notify. Bearer authentication only. Total multipart request limit is 32 MiB; each attachment is limited to 10 MiB.
+// @Tags external
+// @Accept mpfd
+// @Produce plain
+// @Security ExternalBearerAuth
+// @Param body formData string true "Email body"
+// @Param subject formData string false "Email subject (generated from body when omitted)"
+// @Param to formData string false "Explicit recipient email address"
+// @Param recipient formData string false "Configured destination (defaults to private when to is omitted); cannot be combined with to" Enums(private, work)
+// @Param attachments formData file false "File attachments (repeat for multiple files)"
+// @Success 202 "Mail accepted for sending"
+// @Failure 400 "Invalid mail payload"
+// @Failure 401 {object} apiErrorResponse
+// @Failure 413 "Request exceeds 32 MiB"
+// @Failure 415 "Multipart form required"
+// @Failure 503 "External API or mail service unavailable"
+// @Router /api/external/mail/send [post]
+func (h handlers) sendExternalMail(c *gin.Context) {
+	mediaType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" {
+		c.String(http.StatusUnsupportedMediaType, "mail requires multipart/form-data")
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxExternalMailBytes)
+	if err := c.Request.ParseMultipartForm(10 * 1024 * 1024); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.String(http.StatusRequestEntityTooLarge, "mail request exceeds 32 MiB")
+		} else {
+			c.String(http.StatusBadRequest, "invalid multipart mail request")
+		}
+		return
+	}
+	defer c.Request.MultipartForm.RemoveAll()
+	h.sendMail(c)
 }
 
 // addExternalReadingListItem godoc

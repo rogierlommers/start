@@ -44,20 +44,26 @@ Only these external routes exist:
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | POST | `/api/external/reading-list/items` | Add an item using the existing JSON payload |
+| POST | `/api/external/mail/send` | Queue an email with optional attachments |
 | GET | `/api/external/reading-list/rss` | Fetch the reading list as RSS |
 | GET | `/api/external/bookmarks` | Fetch bookmarks as JSON |
 | GET | `/api/external/bookmarks/alfred` | Fetch bookmarks in Alfred format, including additional CSV entries |
 
 Both bookmark endpoints support `?include_hidden=true`. External routes reuse the
-existing handlers and response formats; they do not grant banking, mail, storage,
+existing handlers and response formats; they do not grant banking, storage,
 bookmark-write, or reading-list diagnostics access. The dashboard does not receive
 the token and continues using the original VoidAuth-protected routes.
 
 **Shared-token permissions:** every holder of `API_TOKEN` can add reading-list
-items and fetch RSS/bookmarks, but cannot send mail. This includes FreshRSS if its feed URL
+items, fetch RSS/bookmarks, and send email to configured destinations or an explicit
+`to` address. This includes FreshRSS if its feed URL
 contains the token. Query-token support being limited to RSS does not limit what a
-leaked token can do when sent as a Bearer header. The external mail route has been
-removed; `API_TOKEN` does not bypass VoidAuth on the original `/api/mail/send` route.
+leaked token can do when sent as a Bearer header. Mail requires a Bearer header;
+query tokens are not accepted for mail. All apps share the same permissions and
+mail queue; there is no per-app token, revocation, or rate limit. Protect tokens in
+each app's server-side configuration, never distribute them in public browser or
+mobile app bundles. Rotating the token revokes all clients together. `API_TOKEN`
+does not bypass VoidAuth on the original `/api/mail/send` route.
 
 Send `Authorization: Bearer <token>` on external requests. For example, using an
 already configured local `API_TOKEN` environment variable:
@@ -86,7 +92,7 @@ responses use `Cache-Control: no-store`.
 RSS channel links do not copy the authentication token
 into outgoing links; the existing `Referrer-Policy: no-referrer` remains enabled.
 
-**Ingress setup:** bypass VoidAuth only for the four external method/path pairs
+**Ingress setup:** bypass VoidAuth only for the five external method/path pairs
 above (or their dedicated namespace), allowing the app to validate the token.
 Keep the original `/api/reading-list/*`, `/api/bookmarks*`, and `/api/mail/send` routes behind VoidAuth;
 making all of `/api/` public would bypass protection on the original endpoints.
@@ -110,7 +116,7 @@ start.lommers.org {
 
     @external_writes {
         method POST
-        path /api/external/reading-list/items
+        path /api/external/reading-list/items /api/external/mail/send
     }
 
     handle @external_reads {
@@ -151,15 +157,16 @@ Interactive API reference UI is available at `/docs` (served via gin-openapi).
 
 ## Mailer API
 
-Endpoint:
+Endpoints (same mail implementation, separate authentication boundaries):
 
 - `POST /api/mail/send` (dashboard; VoidAuth-protected ingress)
+- `POST /api/external/mail/send` (other apps; `Authorization: Bearer <API_TOKEN>`)
 
-This is the only API endpoint that sends email. The temporary Bimcollab
+These are the only API endpoints that send email. The temporary Bimcollab
 request-report callback has been removed; its former GET, POST, and PUT routes
 return `404`. Incident Manager emails are sent by the scheduled worker, not an API.
 
-This endpoint accepts **multipart/form-data**, even when there are no attachments.
+Both endpoints accept **multipart/form-data**, even when there are no attachments.
 Fields are `body` (required), `subject` (optional), `to` (optional), `recipient`
 (optional: `private` or `work`), and repeated `attachments` file fields.
 JSON is not supported by the current mail handler.
@@ -190,6 +197,32 @@ Both destination environment variables must be configured to use both options.
 Repeat the `attachments` multipart file field for each attachment. A `202` response
 means the email was queued, not necessarily delivered. Missing/invalid mail
 payloads return `400`; a disabled mailer or full queue returns `503`.
+
+The external mail endpoint also enforces a **32 MiB total request limit** (including
+multipart overhead), returning `413` when exceeded. Non-multipart requests return
+`415`. Authentication runs before parsing uploads: invalid/missing Bearer tokens
+return `401`, and an unconfigured `API_TOKEN` returns `503`. Per-file limits and
+recipient validation are identical to Notify. A request is queued once per accepted
+call; there is no idempotency key. Retrying after an ambiguous network failure may
+queue a duplicate. Delivery failures after `202` are logged server-side rather
+than reported back to the client.
+
+Example from another app, using an existing `API_TOKEN` environment variable:
+
+```sh
+curl --header "Authorization: Bearer ${API_TOKEN}" \
+  --form-string 'body=Build finished successfully' \
+  --form-string 'recipient=work' \
+  --form-string 'subject=Build notification' \
+  --form 'attachments=@./build.log' \
+  https://your-dashboard.example/api/external/mail/send
+```
+
+Omit `attachments` when sending only text. Use `recipient=private` for private
+email, or omit `recipient` and provide `to=person@example.com` for an explicit
+address. Update the ingress POST exception above to expose the new external route;
+keep the dashboard mail route behind VoidAuth. This repository change does not
+deploy the backend or modify the live ingress.
 
 SMTP environment variables:
 

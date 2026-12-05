@@ -778,6 +778,61 @@ paths:
       summary: List bookmarks in Alfred format using an API token
       tags:
       - external
+  /api/external/mail/send:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Uses the same mail payload as Notify. Bearer authentication only.
+        Total multipart request limit is 32 MiB; each attachment is limited to 10
+        MiB.
+      parameters:
+      - description: Email body
+        in: formData
+        name: body
+        required: true
+        type: string
+      - description: Email subject (generated from body when omitted)
+        in: formData
+        name: subject
+        type: string
+      - description: Explicit recipient email address
+        in: formData
+        name: to
+        type: string
+      - description: Configured destination (defaults to private when to is omitted);
+          cannot be combined with to
+        enum:
+        - private
+        - work
+        in: formData
+        name: recipient
+        type: string
+      - description: File attachments (repeat for multiple files)
+        in: formData
+        name: attachments
+        type: file
+      produces:
+      - text/plain
+      responses:
+        "202":
+          description: Mail accepted for sending
+        "400":
+          description: Invalid mail payload
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.apiErrorResponse'
+        "413":
+          description: Request exceeds 32 MiB
+        "415":
+          description: Multipart form required
+        "503":
+          description: External API or mail service unavailable
+      security:
+      - ExternalBearerAuth: []
+      summary: Queue email using an API token
+      tags:
+      - external
   /api/external/reading-list/items:
     post:
       consumes:

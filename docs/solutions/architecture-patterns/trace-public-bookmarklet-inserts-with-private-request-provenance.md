@@ -49,9 +49,11 @@ in `internal/httpapi/external_test.go` and `internal/server/api_token_test.go`.
 Query-token acceptance is a credential-transport rule, not a permission scope.
 The external mail shortcut previously reused the same `API_TOKEN` as RSS and
 bookmarks. Restricting mail to Bearer authentication still let anyone who learned
-the RSS URL's token use it to queue email. That endpoint was removed when the
-operator no longer needed it; mail is now available only through the original
-VoidAuth-protected `/api/mail/send` route. Adding an operation to the external
+the RSS URL's token use it to queue email. That endpoint was initially removed when
+the operator no longer needed it. The operator now needs multiple apps to send
+email, so the pending implementation restores `/api/external/mail/send` with
+Bearer-only authentication, explicitly granting mail access to all existing token
+holders. The original `/api/mail/send` route remains behind VoidAuth. Adding an operation to the external
 namespace expands every existing client's permissions, not just the intended new
 shortcut's. Independent client permissions require separate credentials, not
 different transport rules for the same credential.
@@ -59,10 +61,22 @@ different transport rules for the same credential.
 Removing an external capability must remove both its application route and its
 proxy authentication exception, then regenerate OpenAPI and update usage docs.
 Keep the underlying dashboard handler and its tests when that capability remains
-available behind VoidAuth. `internal/httpapi/external_test.go` checks that the
-removed external mail route returns 404 with no credentials, a valid Bearer token,
-or a query token. The original multipart mail handler's validation and attachment
-behavior remain covered in `internal/httpapi/handlers_test.go`.
+available behind VoidAuth. If the operation is intentionally restored, replace
+absence assertions with authentication and side-effect tests rather than keeping
+documentation that claims it is disabled. `internal/httpapi/external_test.go` now
+checks that missing/invalid headers and query-only credentials cannot reach mail,
+valid Bearer requests queue the expected recipient and attachments, and invalid
+payloads do not occupy the queue. The original multipart mail handler's validation
+and attachment behavior remain covered in `internal/httpapi/handlers_test.go`.
+
+Token authentication must run before multipart parsing. The external wrapper
+limits the complete request to 32 MiB and removes parsed temporary upload files
+after forwarding to the shared handler. A per-file read limit alone would still
+allow arbitrarily many small files to consume request resources. These limits do
+not provide per-app quotas or isolation: the dashboard and external callers share
+the same bounded mail queue, and a leaked shared token still permits sending to
+explicit addresses. Keep credentials in trusted client runtimes and document
+shared-token permissions before expanding the external API.
 
 Inventory email capability by following calls to `SendMail` into route
 registration, not by searching only the mail URL namespace. The former temporary
