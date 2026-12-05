@@ -818,52 +818,6 @@ paths:
       summary: List bookmarks in Alfred format using an API token
       tags:
       - external
-  /api/external/mail/send:
-    post:
-      consumes:
-      - multipart/form-data
-      parameters:
-      - description: Email body
-        in: formData
-        name: body
-        required: true
-        type: string
-      - description: Email subject
-        in: formData
-        name: subject
-        type: string
-      - description: Explicit recipient email address
-        in: formData
-        name: to
-        type: string
-      - description: File attachments (can be multiple)
-        in: formData
-        name: attachments
-        type: file
-      produces:
-      - text/plain
-      - application/json
-      responses:
-        "202":
-          description: Mail accepted for sending
-          schema:
-            type: string
-        "400":
-          description: Bad request
-          schema:
-            type: string
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/httpapi.apiErrorResponse'
-        "503":
-          description: External API disabled (JSON), or mailer unavailable/queue full
-            (plain text)
-      security:
-      - ExternalBearerAuth: []
-      summary: Queue email with optional attachments using an API token
-      tags:
-      - external
   /api/external/reading-list/items:
     post:
       consumes:

@@ -44,7 +44,6 @@ func TestExternalAPIReusesHandlersAndRestrictsScope(t *testing.T) {
 		body   string
 	}{
 		{http.MethodPost, "/api/external/reading-list/items", `{"url":"https://example.com/post","title":"POST item"}`},
-		{http.MethodPost, "/api/external/mail/send", ""},
 		{http.MethodGet, "/api/external/reading-list/rss", ""},
 		{http.MethodGet, "/api/external/bookmarks", ""},
 		{http.MethodGet, "/api/external/bookmarks/alfred", ""},
@@ -121,6 +120,7 @@ func TestExternalAPIReusesHandlersAndRestrictsScope(t *testing.T) {
 		{http.MethodGet, "/api/external/reading-list/items"},
 		{http.MethodGet, "/api/external/banking/balance"},
 		{http.MethodGet, "/api/external/mail/send"},
+		{http.MethodPost, "/api/external/mail/send"},
 		{http.MethodPut, "/api/external/mail/send"},
 		{http.MethodGet, "/api/external/storage/files"},
 	} {
@@ -141,7 +141,6 @@ func TestExternalAPIDisabledWithoutToken(t *testing.T) {
 	RegisterExternal(router, nil, config.Config{})
 	for _, test := range []struct{ method, path string }{
 		{http.MethodPost, "/api/external/reading-list/items"},
-		{http.MethodPost, "/api/external/mail/send"},
 		{http.MethodGet, "/api/external/reading-list/rss"},
 		{http.MethodGet, "/api/external/bookmarks"},
 		{http.MethodGet, "/api/external/bookmarks/alfred"},
@@ -149,6 +148,27 @@ func TestExternalAPIDisabledWithoutToken(t *testing.T) {
 		rec := performJSONRequest(router, test.method, test.path, "")
 		if rec.Code != http.StatusServiceUnavailable || !json.Valid(rec.Body.Bytes()) {
 			t.Fatalf("disabled %s %s status = %d", test.method, test.path, rec.Code)
+		}
+	}
+}
+
+func TestExternalMailIsNotAvailableWithAnyCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterExternal(router, nil, config.Config{APIToken: "test-api-token"})
+	for _, test := range []struct{ header, query string }{
+		{},
+		{header: "Bearer test-api-token"},
+		{query: "token=test-api-token"},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/external/mail/send?"+test.query, nil)
+		if test.header != "" {
+			req.Header.Set("Authorization", test.header)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("removed mail route status = %d, want 404", rec.Code)
 		}
 	}
 }

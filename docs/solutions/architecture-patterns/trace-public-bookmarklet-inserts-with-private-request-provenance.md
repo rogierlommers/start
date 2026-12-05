@@ -47,18 +47,22 @@ external access, not turn it into anonymous access. These boundaries are exercis
 in `internal/httpapi/external_test.go` and `internal/server/api_token_test.go`.
 
 Query-token acceptance is a credential-transport rule, not a permission scope.
-The mail shortcut now uses `POST /api/external/mail/send` with the same `API_TOKEN`
-as RSS and bookmarks. Rejecting query authentication on mail does not stop someone
-who learns the RSS URL's token from sending it as a Bearer header to queue mail.
-Adding an operation to this namespace therefore expands every existing client's
-permissions, not just the intended new shortcut's. Keep that consequence explicit
-when changing routes; independent client permissions would require separate
-credentials rather than different transport rules for the same credential. The
-new endpoint delegates to the existing multipart mail handler, preserving form
-fields, recipient routing, attachments, and queue behavior instead of inventing a
-JSON contract. `internal/httpapi/external_mail_test.go` verifies Bearer-only
-authentication before parsing, recipient routing, attachments, and mailer errors
-using a fake sender, without sending real email.
+The external mail shortcut previously reused the same `API_TOKEN` as RSS and
+bookmarks. Restricting mail to Bearer authentication still let anyone who learned
+the RSS URL's token use it to queue email. That endpoint was removed when the
+operator no longer needed it; mail is now available only through the original
+VoidAuth-protected `/api/mail/send` route. Adding an operation to the external
+namespace expands every existing client's permissions, not just the intended new
+shortcut's. Independent client permissions require separate credentials, not
+different transport rules for the same credential.
+
+Removing an external capability must remove both its application route and its
+proxy authentication exception, then regenerate OpenAPI and update usage docs.
+Keep the underlying dashboard handler and its tests when that capability remains
+available behind VoidAuth. `internal/httpapi/external_test.go` checks that the
+removed external mail route returns 404 with no credentials, a valid Bearer token,
+or a query token. The original multipart mail handler's validation and attachment
+behavior remain covered in `internal/httpapi/handlers_test.go`.
 
 Do not treat a browser bookmarklet as an API client that needs the shared token.
 Use the existing VoidAuth-protected origin to show a save form, keep GET
